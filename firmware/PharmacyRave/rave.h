@@ -83,6 +83,10 @@ struct RaveAudio {
   int beats;               // beats so far
 };
 static RaveAudio A;
+// The show's (rave_show.h sets them each frame; scenes may read them): the hue added to every LED (0..256, cycling with
+// the music, jumping on beats and drops) — a scene wanting a fixed color writes (wanted - ghue) as its hue; and the
+// white flash mixed into every LED (0..1)
+static float ghue, flash;
 
 // ---------- Keyframes: n frames of w × h LEDs, two bytes each — a brightness and a tag (a part, a tone: the scene's) ----------
 struct Keyframes {

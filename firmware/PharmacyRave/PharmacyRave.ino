@@ -69,13 +69,65 @@ static void render_worker(void *) {
   }
 }
 
-static bool mic_ok;
+static volatile bool mic_ok;
 static uint32_t mic_retry_at;
+// The microphones' samples are read and analysed by a task on core 0 as they come, in the gaps while a frame is drawn
+// and sent — not in update, where it cost ~1.5 ms a frame. update takes what was heard (audio_frame) under the lock.
+static SemaphoreHandle_t au_mx;
+static void audio_task(void *) {
+  int16_t buf[256];
+  for (;;) {
+    if (mic_ok) {
+      int got;
+      while ((got = halo_mic_read(buf, 256)) > 0) {
+        xSemaphoreTake(au_mx, portMAX_DELAY);
+        audio_push(buf, got, millis());
+        xSemaphoreGive(au_mx);
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(4));
+  }
+}
 static volatile int cmd_scene = -1, cmd_bg = -1;
 static volatile bool cmd_auto;
-static uint32_t pf_n, pf_audio, pf_step, pf_render;
+static uint32_t pf_n, pf_audio, pf_step, pf_render, pf_top, pf_wait;
+
+// "bench": each building block alone over every LED, on this core, between frames — cycles per LED
+static volatile bool cmd_bench;
+static void bench() {
+  int n = 0;
+  for (int j = 0; j < LG; j++) n += row_i1[j] - row_i0[j] + 1;
+  volatile float sink = 0;
+  uint32_t c;
+  auto each = [&](auto f) {
+    c = esp_cpu_get_cycle_count();
+    for (int j = 0; j < LG; j++)
+      for (int i = row_i0[j]; i <= row_i1[j]; i++) f(j * LG + i, i, j);
+    return (esp_cpu_get_cycle_count() - c) / (float)n;
+  };
+  const float loop = each([&](int k, int, int) { sink += k; });
+  const float bg = each([&](int k, int i, int j) { float v; int h; bg_at(k, i, j, v, h); sink += v; });
+  const float wp = each([&](int k, int i, int j) { float a, b; warp_uv(k, j, i + 0.5f - LMID, j + 0.5f - LMID, a, b); sink += a; });
+  const KfPair p = kf_pair(KF_CROSS, 7.3f);
+  const float kf = each([&](int k, int i, int j) { int v, t; kf_at(p, i + 0.5f, j + 0.5f, v, t); sink += v; });
+  const float mo = each([&](int k, int i, int j) { int v, t, a, b, g; motif_at(p, 0.9f, k, j, i + 0.5f - LMID, j + 0.5f - LMID, v, t, a, b, g); sink += v; });
+  c = esp_cpu_get_cycle_count();
+  compose_rows(0, LG - 1);
+  const float co = (esp_cpu_get_cycle_count() - c) / (float)n;
+  c = esp_cpu_get_cycle_count();
+  SCENES[show_scene].render(sva, sha, 0, LG - 1);
+  const float sc = (esp_cpu_get_cycle_count() - c) / (float)n;
+  xSemaphoreTake(au_mx, portMAX_DELAY);
+  c = esp_cpu_get_cycle_count();
+  analyze(millis());
+  const float an = (esp_cpu_get_cycle_count() - c) / 240000.0f;
+  xSemaphoreGive(au_mx);
+  halo_logf("bench (cycles/LED, %d LEDs): loop %.0f, bg_at(%s) %.0f, warp_uv %.0f, kf_at %.0f, motif_at %.0f, compose %.0f, %s render %.0f; analyze %.2f ms (%s FFT)\n",
+            n, loop, BG_NAMES[BG.mode], bg, wp, kf, mo, co, SCENES[show_scene].name, sc, an, au_dsp ? "esp-dsp" : "plain");
+}
 
 static void update(float dt) {
+  if (cmd_bench) cmd_bench = false, bench();
   const uint32_t c0 = esp_cpu_get_cycle_count();
   halo_finger_update();
   if (halo_finger.tap || halo_boot_click()) show_go((show_scene + 1) % SCENE_N);
@@ -86,19 +138,25 @@ static void update(float dt) {
   if (!mic_ok && millis() - mic_retry_at > 2000) {
     mic_retry_at = millis();
     const int r = halo_mic_begin(22050);
-    if (r > 0) mic_ok = true, audio_init(r);
+    if (r > 0) {
+      xSemaphoreTake(au_mx, portMAX_DELAY);
+      audio_init(r);
+      xSemaphoreGive(au_mx);
+      mic_ok = true;
+    }
   }
-  int16_t buf[256];
-  int got;
-  while ((got = halo_mic_read(buf, 256)) > 0) audio_push(buf, got, millis());
+  xSemaphoreTake(au_mx, portMAX_DELAY);
   audio_frame(dt, millis());
+  xSemaphoreGive(au_mx);
   const uint32_t c1 = esp_cpu_get_cycle_count();
   show_step(dt);
   const uint32_t c2 = esp_cpu_get_cycle_count();
   xSemaphoreGive(w_go);
   show_render(0, LG / 2 - 1);
   compose_rows(0, LG / 2 - 1);
+  const uint32_t c3 = esp_cpu_get_cycle_count();
   xSemaphoreTake(w_done, portMAX_DELAY);
+  pf_top += c3 - c2, pf_wait += esp_cpu_get_cycle_count() - c3;
   halo_damage_all();
   pf_audio += c1 - c0, pf_step += c2 - c1, pf_render += esp_cpu_get_cycle_count() - c2, pf_n++;
 }
@@ -108,7 +166,7 @@ void setup() {
   audio_init(22050);
   rave_logf = halo_logf;
   OFF_C[0] = 0, OFF_C[1] = halo_565(0x0A0A0A), OFF_C[2] = halo_565(0x161616);
-  w_go = xSemaphoreCreateBinary(), w_done = xSemaphoreCreateBinary();
+  w_go = xSemaphoreCreateBinary(), w_done = xSemaphoreCreateBinary(), au_mx = xSemaphoreCreateMutex();
   xTaskCreatePinnedToCore(render_worker, "rave_render", 6144, nullptr, 4, nullptr, 0);
   HaloConfig cfg;
   cfg.name = "rave";
@@ -122,6 +180,7 @@ void setup() {
     cmd_scene = s >= 0 ? s : constrain(atoi(a), 0, SCENE_N - 1);
   });
   halo_command("auto", [](const char *) { cmd_auto = true; });
+  halo_command("bench", [](const char *) { cmd_bench = true; });
   halo_command("bg", [](const char *a) { cmd_bg = constrain(atoi(a), 0, BG_N - 1); });
   halo_command("beats", [](const char *) { log_beats = !log_beats; });
   halo_command("dbg", [](const char *) {
@@ -131,10 +190,11 @@ void setup() {
   });
   halo_command("perf", [](const char *) {
     const float n = pf_n ? 240000.0f * pf_n : 1;
-    halo_logf("rave: %s: audio %.2f ms, step %.2f, render (both cores) %.2f, over %lu frames\n", SCENES[show_scene].name,
-              pf_audio / n, pf_step / n, pf_render / n, (unsigned long)pf_n);
-    pf_n = pf_audio = pf_step = pf_render = 0;
+    halo_logf("rave: %s: audio %.2f ms, step %.2f, render (both cores) %.2f (top half %.2f, then waiting for the bottom %.2f), over %lu frames\n",
+              SCENES[show_scene].name, pf_audio / n, pf_step / n, pf_render / n, pf_top / n, pf_wait / n, (unsigned long)pf_n);
+    pf_n = pf_audio = pf_step = pf_render = pf_top = pf_wait = 0;
   });
+  xTaskCreatePinnedToCore(audio_task, "rave_audio", 4096, nullptr, 3, nullptr, 0);
   halo_logf("rave: mic %s, %d scenes\n", mic_ok ? "on" : "FAILED", SCENE_N);
 }
 

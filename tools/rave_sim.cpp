@@ -120,6 +120,7 @@ int main(int argc, char **argv) {
   std::vector<uint8_t> img(466 * 466 * 3);
   size_t pos = 0;
   int beats = 0, drops = 0;
+  std::vector<float> drop_t;
   for (int f = 0; f < nframes; f++) {
     const size_t end = (size_t)((f + 1) * dt * 22050);
     while (pos < end && pos < s.size()) {
@@ -129,6 +130,7 @@ int main(int argc, char **argv) {
     }
     audio_frame(dt, (uint32_t)(f * dt * 1000));
     beats += A.beat, drops += A.drop;
+    if (A.drop) drop_t.push_back(f * dt);
     show_step(dt);
     show_render(0, LG - 1);
     bool hit = false;
@@ -144,6 +146,8 @@ int main(int argc, char **argv) {
             BG_NAMES[BG.mode], A.E, A.BASS, A.K, A.beat ? " BEAT" : "", A.drop ? " DROP" : "", A.bpm);
   }
   fclose(idx);
-  printf("%d frames, %.1f s, %d beats, %d drops\n", nframes, len, beats, drops);
+  printf("%d frames, %.1f s, %d beats, %d drops", nframes, len, beats, drops);
+  for (size_t i = 0; i < drop_t.size(); i++) printf("%s%.2f", i ? ", " : " at ", drop_t[i]);
+  printf("\n");
   return 0;
 }

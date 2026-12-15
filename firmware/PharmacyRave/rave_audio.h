@@ -6,6 +6,9 @@
 // frame. tools/rave_beats.py is this in Python.
 #pragma once
 #include "rave.h"
+#ifdef ARDUINO
+#include "dsps_fft2r.h"  // (Espressif's FFT: the S3's vector instructions, ~6x the plain loop below)
+#endif
 
 #define FFT_N 1024
 #define HOP 256
@@ -23,10 +26,15 @@ static int au_at, au_fresh, au_runs;
 static int b_k0[NB], b_k1[NB];
 static float b_w0[NB], b_w1[NB], b_tilt[NB], bdb[NB], au_tgt[NB], au_prev[NB];
 static bool au_tgt_new;
+#ifdef ARDUINO
+static float au_fc[2 * FFT_N] __attribute__((aligned(16)));  // (re, im) pairs for esp-dsp
+static bool au_dsp;
+#endif
 static float au_top = TOP_MIN;
 static float fl_mean, fl_var;
 static uint32_t last_beat_ms;
-static bool au_beat, au_drop, log_beats;
+static bool au_beat, au_drop, log_beats, au_warm;  // (au_warm: the loudness averages start from the first real value)
+static uint32_t au_warm_ms, au_drop_ms;            // when the sound started; the last drop (one in 4 s at most)
 static void (*rave_logf)(const char *fmt, ...);  // where "beats" logs (the board: halo_logf)
 static float au_str;
 #define IOI_N 48
@@ -36,6 +44,9 @@ static int bt_n;
 
 static void audio_init(int rate) {
   au_rate = rate;
+#ifdef ARDUINO
+  if (!au_dsp) au_dsp = dsps_fft2r_init_fc32(nullptr, FFT_N) == ESP_OK;
+#endif
   int bits = 0;
   while ((1 << bits) < FFT_N) bits++;
   for (int i = 0; i < FFT_N; i++) {
@@ -99,15 +110,22 @@ static void onset(float flux, float loud, float dt, uint32_t now) {
       const float den = l - 2 * ioi[pk] + r, off = den < 0 ? 0.5f * (l - r) / den : 0;
       A.bpm = 60 / (0.375f + (pk + 0.5f + off) / IOI_N * 0.375f);
     }
+    // A drop is also the beat coming back strong after a breakdown (2.5 s or more without one, the music still there):
+    // after a riser the loudness hardly jumps, the kick does
+    if (last_beat_ms && now - last_beat_ms > 2500 && au_str >= 0.5f && A.loud_l > TOP_MIN - 12 && now - au_drop_ms > 4000)
+      au_drop = true, au_drop_ms = now;
     last_beat_ms = now;
     if (log_beats && rave_logf) rave_logf("beat %.2f (flux %.2f, mean %.2f, sd %.2f) bpm %.0f\n", au_str, flux, fl_mean, sd, A.bpm);
   }
   const float a = dt / 0.8f;
   fl_mean += (flux - fl_mean) * a;
   fl_var += ((flux - fl_mean) * (flux - fl_mean) - fl_var) * a;
+  if (!au_warm) A.loud_s = A.loud_l = loud, au_warm = true, au_warm_ms = now;  // (from -90 the first sound would look like a drop)
   A.loud_s += (loud - A.loud_s) * (dt / 0.3f);
   A.loud_l += (loud - A.loud_l) * (dt / 6.0f);
-  if (A.loud_s - A.loud_l > 7 && A.loud_s > TOP_MIN - 8) au_drop = true, A.loud_l = A.loud_s - 2;  // (once per jump)
+  if (now - au_warm_ms < 3000) A.loud_l = A.loud_s;  // (the first 3 s: the long average follows, no jump builds up)
+  if (A.loud_s - A.loud_l > 7 && A.loud_s > TOP_MIN - 8 && now - au_warm_ms > 3000 && now - au_drop_ms > 4000)
+    au_drop = true, au_drop_ms = now, A.loud_l = A.loud_s - 2;  // (once per jump; not while the averages settle)
   if (now - last_beat_ms > 2500 && bt_n) A.bpm = 0, bt_n = 0, memset(ioi, 0, sizeof ioi);
 }
 
@@ -115,11 +133,26 @@ static void analyze(uint32_t now) {
   float mean = 0;
   for (int i = 0, j = au_at; i < FFT_N; i++, j = (j + 1) & (FFT_N - 1)) mean += au_hist[j];
   mean *= 1.0f / FFT_N;
-  for (int i = 0, j = au_at; i < FFT_N; i++, j = (j + 1) & (FFT_N - 1)) {
-    const int r = au_rev[i];
-    fre[r] = (au_hist[j] - mean) * au_win[i], fim[r] = 0;
+#ifdef ARDUINO
+  const bool dsp = au_dsp;
+#else
+  const bool dsp = false;
+#endif
+  if (dsp) {
+#ifdef ARDUINO
+    for (int i = 0, j = au_at; i < FFT_N; i++, j = (j + 1) & (FFT_N - 1))
+      au_fc[2 * i] = (au_hist[j] - mean) * au_win[i], au_fc[2 * i + 1] = 0;
+    dsps_fft2r_fc32(au_fc, FFT_N);
+    dsps_bit_rev_fc32(au_fc, FFT_N);
+    for (int k = 0; k <= b_k1[NB - 1]; k++) fre[k] = au_fc[2 * k], fim[k] = au_fc[2 * k + 1];
+#endif
+  } else {
+    for (int i = 0, j = au_at; i < FFT_N; i++, j = (j + 1) & (FFT_N - 1)) {
+      const int r = au_rev[i];
+      fre[r] = (au_hist[j] - mean) * au_win[i], fim[r] = 0;
+    }
+    fft_run();
   }
-  fft_run();
   float mx = -200, tot = 0;
   for (int b = 0; b < NB; b++) {
     float p = 0;
@@ -180,5 +213,6 @@ static void audio_frame(float dt, uint32_t now) {
   au_beat = au_drop = false, au_str = 0;
   A.K *= expf(-dt / 0.16f);
   if (A.beat) A.K = rmax(A.K, A.beat_str), A.beats++;
-  A.since_beat = (now - last_beat_ms) / 1000.0f;
+  const int32_t since = (int32_t)(now - last_beat_ms);  // (a beat stamped by sample time can be a little after now)
+  A.since_beat = since > 0 ? since / 1000.0f : 0;
 }

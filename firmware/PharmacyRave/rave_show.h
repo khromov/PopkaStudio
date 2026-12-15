@@ -6,7 +6,7 @@
 static uint8_t val[LN], hue[LN];                 // what the LEDs show: brightness, hue (before the cycling hue)
 static uint8_t sva[LN], sha[LN], svb[LN], shb[LN];  // the scene on screen, the one coming
 static int show_scene, show_to = -1, show_beats;
-static float show_trans, show_age, ghue, flash;
+static float show_trans, show_age;  // (ghue, flash: rave.h, so the scenes can read them)
 static bool show_auto = true, show_entered;
 
 // Start the dissolve into scene s (half a second; LEDs switch over in a random order)
@@ -28,7 +28,9 @@ static void show_step(float dt) {
   ghue += dt * (5 + 28 * A.E);
   while (ghue >= 256) ghue -= 256;
   show_age += dt;
-  if (show_auto && show_to < 0 && ((show_beats >= 16 && show_age > 8) || (A.drop && show_age > 4) || show_age > 30))
+  // Next scene: 16 beats (8 s at least) or 30 s. Not on a drop: a scene's build-up (a countdown, a defib's charge, pills
+  // gathering) pays off in that scene's own drop
+  if (show_auto && show_to < 0 && ((show_beats >= 16 && show_age > 8) || show_age > 30))
     show_go((show_scene + 1) % SCENE_N);
   bg_step(dt);
   warp_step(dt);

@@ -108,9 +108,13 @@ static void bench() {
   const float loop = each([&](int k, int, int) { sink += k; });
   const float bg = each([&](int k, int i, int j) { float v; int h; bg_at(k, i, j, v, h); sink += v; });
   const float wp = each([&](int k, int i, int j) { float a, b; warp_uv(k, j, i + 0.5f - LMID, j + 0.5f - LMID, a, b); sink += a; });
+#if !defined(RAVE_SOLO) || RAVE_SOLO == RAVE_ID_CROSS  // (the cross's keyframes: only in a build that has the cross)
   const KfPair p = kf_pair(KF_CROSS, 7.3f);
   const float kf = each([&](int k, int i, int j) { int v, t; kf_at(p, i + 0.5f, j + 0.5f, v, t); sink += v; });
   const float mo = each([&](int k, int i, int j) { int v, t, a, b, g; motif_at(p, 0.9f, k, j, i + 0.5f - LMID, j + 0.5f - LMID, v, t, a, b, g); sink += v; });
+#else
+  const float kf = 0, mo = 0;
+#endif
   c = esp_cpu_get_cycle_count();
   compose_rows(0, LG - 1);
   const float co = (esp_cpu_get_cycle_count() - c) / (float)n;

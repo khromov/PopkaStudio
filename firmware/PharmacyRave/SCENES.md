@@ -74,10 +74,14 @@ fine: sample them at your own positions and scales. Run it with `.venv/bin/pytho
 
 ## Budgets (the board is an ESP32-S3 at 240 MHz)
 
-- **CPU**: `render` ≲ **250 cycles per LED** all in (each core does ~1 700 LEDs per frame; `bg_at` ~60–100, `motif_at`
-  ~100). **No libm in per-LED loops** — `sinf/cosf/expf/powf/atan2f/sqrtf/fmodf` cost hundreds of cycles: use `rsin`,
+- **CPU** (measured on the board with `bench`, cycles per LED): `bg_at` 110–140, `warp_uv` 50–65, `kf_at` ~90,
+  `motif_at` ~200, the show's compose 60–110; the cross's whole render ~450, the busiest scenes ~500. Each core renders
+  ~1 700 LEDs a frame, so ~500 cycles per LED is ~3.5 ms per core — about the most a scene should take. Desktop timings
+  compared with the cross are a fair guide; absolute desktop estimates came out ~4× too low. **No libm in per-LED loops** — `sinf/cosf/expf/powf/atan2f/sqrtf/fmodf` cost hundreds of cycles: use `rsin`,
   `rcos`, `rsqrt`, `rfloor`, `rfrac`, the tables `L_r` (radius), `L_a` (angle 0..255, 0 up, clockwise), `L_cs`
-  (plus-sign distance), `L_n`/`L_n2` (random per LED). libm is fine in `step` (once a frame). `step` ≲ 0.3 ms.
+  (plus-sign distance), `L_n`/`L_n2` (random per LED). libm is fine in `step` (once a frame). **`step` ≲ 0.6 ms on the
+  board**: it runs on one core before both start rendering, so whole-frame work there costs twice what it would in
+  `render` — put per-LED work in `render`. Float divides are software on the S3 (~40+ cycles): multiply by a reciprocal.
 - **RAM**: ≤ 4 KB of static arrays per scene. Bigger buffers (a per-LED feedback buffer, particles…): `rave_alloc(n)`
   once (PSRAM on the board), e.g. in `enter()` if still null. Never allocate in `render`.
 - **Flash**: keyframes ≤ ~450 KB per scene (frames × w × h × 2 bytes), e.g. 48 frames of 66 × 66.

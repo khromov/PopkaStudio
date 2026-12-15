@@ -1,4 +1,4 @@
-# PharmacyRave (and MicEQ)
+# PharmacyRave
 
 Music visualizers for the round **Waveshare ESP32-S3-Touch-AMOLED-1.43C** that listen through its microphones —
 standalone sketches on `lib/Halo` (its display, touch and ES7210 drivers), apart from the studio's own firmware.
@@ -32,14 +32,11 @@ back strong after a breakdown, or the loudness jumps. The 3D models are signed d
 keyframes (`tools/rave_models.py`, `tools/rave_model_<name>.py` → `models*.h`); the music plays them. 51–57 fps on the
 board with music (both cores render half the LEDs each; the analysis runs in its own task).
 
-**MicEQ** — a radial spectrum: 64 bars (32 bands mirrored, the bass at the bottom), falling peak dots, a ring breathing
-with the bass, three color themes (tap or BOOT); 60 fps.
-
 ## Build and flash
 
 arduino-cli with the ESP32 core 3.3.11 (as `install.sh` sets up):
 
-    tools/rave_build.sh PharmacyRave          # or MicEQ; a second argument — the port
+    tools/rave_build.sh PharmacyRave          # a second argument — the port
 
 The studio's **Load** puts PopkaStudio's own firmware back. Serial commands (115200): `scene NAME`, `auto` (hold /
 resume switching), `bg N`, `dbg`, `beats`, `perf`, `bench` (each building block's cycles per LED), and Halo's `shot`.

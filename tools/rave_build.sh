@@ -1,13 +1,13 @@
 #!/bin/bash
-# rave_build.sh SKETCH [PORT] [--no-flash] [--solo SCENE] — build one of the standalone lib/Halo sketches
-# (firmware/PharmacyRave, firmware/MicEQ) for the Waveshare ESP32-S3-Touch-AMOLED-1.43C with the studio's own settings
+# rave_build.sh SKETCH [PORT] [--no-flash] [--solo SCENE] — build a standalone lib/Halo sketch (firmware/PharmacyRave)
+# for the Waveshare ESP32-S3-Touch-AMOLED-1.43C with the studio's own settings
 # for that board (boards/amoled143c: its fqbn, -DHALO_BOARD_AMOLED143C, its partition table) and flash it over USB.
 #   tools/rave_build.sh PharmacyRave                      (the port: /dev/cu.usbmodem101 unless given)
 #   tools/rave_build.sh PharmacyRave --no-flash --solo dna  (that scene alone — a quick compile check; own build folder)
 # The studio's Load puts PopkaStudio's own firmware back.
 set -eo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NAME="$(basename "${1:?which sketch: PharmacyRave or MicEQ}")"; shift; SK="$ROOT/firmware/$NAME"
+NAME="$(basename "${1:?which sketch: PharmacyRave}")"; shift; SK="$ROOT/firmware/$NAME"
 PORT=/dev/cu.usbmodem101; FLASH=1; SOLO=""
 while [ $# -gt 0 ]; do
   case "$1" in

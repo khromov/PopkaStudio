@@ -17,8 +17,7 @@
 // (no Wi-Fi needed: checks the Bluetooth half alone).
 #pragma once
 
-#include <BLEDevice.h>
-#include <BLEServer.h>
+#include <BLE.h>
 #include <ESPmDNS.h>
 #include <WebServer.h>
 #include <WiFiUdp.h>
@@ -31,8 +30,8 @@
 #define BR_TX "6E400003-B5A3-F393-E0A9-E50E24DCCA9E"  // we notify
 
 static uint32_t bt_at;  // when to start Bluetooth (ms); 0 — started
-static BLEServer *br_server;
-static BLECharacteristic *br_tx;
+static BLEServer br_server;
+static BLECharacteristic br_tx;
 static volatile int br_peers;           // connected over Bluetooth now
 static volatile uint32_t br_in, br_out, br_lost;  // messages: came over Wi-Fi (and the port), went out, went to nobody
 static char br_last_in[96], br_last_back[96];     // the last message in; the last one the other side wrote back
@@ -47,15 +46,14 @@ static void br_blink(bool on) {
 #endif
 }
 
-// The MTU the connections agreed on — the smallest of them (each gets the same pieces); BLEDevice::getMTU() is only
+// The MTU the connections agreed on — the smallest of them (each gets the same pieces); BLE.getMTU() is only
 // what we offered: a phone that kept 23 would get the pieces cut
 static uint16_t br_mtu() {
   uint16_t m = 0;
-  for (const auto &p : br_server->getPeerDevices(true)) {
-    const uint16_t k = br_server->getPeerMTU(p.first);
+  for (const auto &c : br_server.getConnections()) {
+    const uint16_t k = br_server.getPeerMTU(c.getHandle());
     if (k && (!m || k < m)) m = k;
   }
-  if (!m) m = br_server->getPeerMTU(br_server->getConnId());
   return m ? m : 23;
 }
 
@@ -77,8 +75,8 @@ static void br_send(const char *data, size_t n) {
   memcpy(buf, data, n);
   if (!n || buf[n - 1] != '\n') buf[n++] = '\n';
   for (size_t off = 0; off < n; off += piece) {
-    br_tx->setValue(buf + off, min(piece, n - off));
-    br_tx->notify();
+    br_tx.setValue(buf + off, min(piece, n - off));
+    br_tx.notify();
     if (off + piece < n) vTaskDelay(pdMS_TO_TICKS(3));  // (the stack's buffers: a long message a piece at a time)
   }
   br_out++;
@@ -88,42 +86,35 @@ static void br_send(const char *data, size_t n) {
 }
 
 // ---------- Bluetooth: the UART service ----------
-class BrServer : public BLEServerCallbacks {
-  void onConnect(BLEServer *) override {
-    br_peers = br_peers + 1;
-    LOG("bridge: Bluetooth connected (%d)\n", (int)br_peers);
-    if (br_peers < 3) BLEDevice::startAdvertising();  // (room for more: keep showing itself)
-  }
-  void onDisconnect(BLEServer *) override {
-    br_peers = max(0, br_peers - 1);
-    LOG("bridge: Bluetooth disconnected (%d)\n", (int)br_peers);
-    BLEDevice::startAdvertising();
-  }
-};
-
-class BrBack : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic *c) override {
-    const String v = c->getValue();
-    strlcpy(br_last_back, v.c_str(), sizeof(br_last_back));
-    LOG("bridge: from Bluetooth: %s\n", br_last_back);
-  }
-};
+static void br_connected(BLEServer &, const BLEConnInfo &) {
+  br_peers = br_peers + 1;
+  LOG("bridge: Bluetooth connected (%d)\n", (int)br_peers);
+  if (br_peers < 3) BLE.startAdvertising();  // (room for more: keep showing itself)
+}
+static void br_disconnected(BLEServer &, const BLEConnInfo &, uint8_t) {  // (the library shows it again by itself)
+  br_peers = max(0, br_peers - 1);
+  LOG("bridge: Bluetooth disconnected (%d)\n", (int)br_peers);
+}
+static void br_wrote(BLECharacteristic &c, const BLEConnInfo &) {
+  strlcpy(br_last_back, c.getStringValue().c_str(), sizeof(br_last_back));
+  LOG("bridge: from Bluetooth: %s\n", br_last_back);
+}
 
 static void br_ble_begin() {
   const unsigned before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
-  BLEDevice::init(BR_NAME);
-  BLEDevice::setMTU(247);  // (an ESP32 on the other side takes it: a message of 244 bytes in one piece)
-  br_server = BLEDevice::createServer();
-  br_server->setCallbacks(new BrServer());
-  BLEService *svc = br_server->createService(BR_SERVICE);
-  br_tx = svc->createCharacteristic(BR_TX, BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ);
-  BLECharacteristic *rx = svc->createCharacteristic(BR_RX, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
-  rx->setCallbacks(new BrBack());
-  svc->start();
-  BLEAdvertising *adv = BLEDevice::getAdvertising();
-  adv->addServiceUUID(BR_SERVICE);
-  adv->setScanResponse(true);
-  BLEDevice::startAdvertising();
+  if (const BTStatus st = BLE.begin(BR_NAME); !st) return LOG("bridge: Bluetooth did not start (%s)\n", st.toString());
+  BLE.setMTU(247);  // (an ESP32 on the other side takes it: a message of 244 bytes in one piece)
+  br_server = BLE.createServer();
+  br_server.onConnect(br_connected), br_server.onDisconnect(br_disconnected);
+  br_server.advertiseOnDisconnect(true);
+  BLEService svc = br_server.createService(BR_SERVICE);
+  br_tx = svc.createCharacteristic(BR_TX, BLEProperty::Notify | BLEProperty::Read, BLEPermission::ReadOpen);
+  svc.createCharacteristic(BR_RX, BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen).onWrite(br_wrote);
+  if (const BTStatus st = br_server.start(); !st) LOG("bridge: the service did not start (%s)\n", st.toString());
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.addServiceUUID(BR_SERVICE);
+  adv.setScanResponse(true);
+  BLE.startAdvertising();
   LOG("bridge: Bluetooth on, %s, free internal %u -> %u KB (largest %u KB)\n", BR_NAME, before,
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
       (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));

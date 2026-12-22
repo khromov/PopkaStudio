@@ -16,7 +16,7 @@
 #include <Update.h>
 #include <esp_mac.h>
 #include <esp_ota_ops.h>
-#include <mbedtls/sha256.h>
+#include <psa/crypto.h>
 #include <Preferences.h>
 #if __has_include("wifi_secrets.h")  // (a public copy has no shared network: the studio's pick in upd_config.h)
 #include "wifi_secrets.h"
@@ -113,7 +113,9 @@ static void u_receive(WiFiClient &c) {
     char in[sizeof(UPD_KEY) + 40];
     snprintf(in, sizeof in, "%s:%s", UPD_KEY, nonce);
     uint8_t h[32];
-    mbedtls_sha256((const uint8_t *)in, strlen(in), h, 0);
+    size_t hn = 0;
+    if (psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)in, strlen(in), h, sizeof h, &hn) != PSA_SUCCESS || hn != sizeof h)
+      return;  // (nothing to check a proof against: nobody gets in)
     u_hex(h, 32, want);
   }
 #else

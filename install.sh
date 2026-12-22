@@ -6,12 +6,12 @@
 #   or, in a copy you cloned:  ./install.sh          (run it again any time to update: your own changes to its files
 #                                                     come along — studio/keep.py; `popkastudio back` — the version before)
 #
-# It installs: uv (Python and its libraries numpy, Pillow, pyserial), arduino-cli and the ESP32 core 3.3.11 (to build
+# It installs: uv (Python and its libraries numpy, Pillow, pyserial), arduino-cli and the ESP32 core 4.0.0 (to build
 # and upload the firmware), the fonts, and the command `popkastudio`.
 set -euo pipefail
 
 REPO="https://github.com/PopaSpinka/PopkaStudio.git"
-CORE="esp32:esp32@3.3.11"
+CORE="esp32:esp32@4.0.0"
 ESP_URL="https://espressif.github.io/arduino-esp32/package_esp32_index.json"
 
 say() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
@@ -85,7 +85,7 @@ if ! command -v arduino-cli >/dev/null; then
   curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$DIR/.tools/bin" sh >/dev/null
 fi
 CLI="$(command -v arduino-cli)"
-if ! "$CLI" core list 2>/dev/null | grep -Eq '^esp32:esp32 +3\.3\.11 '; then
+if ! "$CLI" core list 2>/dev/null | grep -Eq '^esp32:esp32 +4\.0\.0 '; then
   say "The ESP32 tools — the longest step (1.5–3 GB, 5–20 minutes)"
   "$CLI" core update-index --additional-urls "$ESP_URL"
   "$CLI" core install "$CORE" --additional-urls "$ESP_URL"

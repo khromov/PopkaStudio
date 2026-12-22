@@ -209,12 +209,12 @@ bool hd_begin(uint32_t, int buffers, uint8_t brightness) {
 
   hc_stage(1);
   esp_lcd_i80_bus_config_t bc = {};
-  bc.dc_gpio_num = HALO_PIN_LCD_DC;
-  bc.wr_gpio_num = HALO_PIN_LCD_WR;
+  bc.dc_gpio_num = (gpio_num_t)HALO_PIN_LCD_DC;
+  bc.wr_gpio_num = (gpio_num_t)HALO_PIN_LCD_WR;
   bc.clk_src = LCD_CLK_SRC_DEFAULT;
   const int pins[8] = {HALO_PIN_LCD_D0, HALO_PIN_LCD_D1, HALO_PIN_LCD_D2, HALO_PIN_LCD_D3,
                        HALO_PIN_LCD_D4, HALO_PIN_LCD_D5, HALO_PIN_LCD_D6, HALO_PIN_LCD_D7};
-  for (int i = 0; i < 8; i++) bc.data_gpio_nums[i] = pins[i];
+  for (int i = 0; i < 8; i++) bc.data_gpio_nums[i] = (gpio_num_t)pins[i];
   bc.bus_width = 8;
   bc.max_transfer_bytes = MAX_PX * 2;
   bc.dma_burst_size = 64;
@@ -223,7 +223,7 @@ bool hd_begin(uint32_t, int buffers, uint8_t brightness) {
     return false;
   }
   esp_lcd_panel_io_i80_config_t ic = {};
-  ic.cs_gpio_num = -1;  // CS is tied low on the board
+  ic.cs_gpio_num = GPIO_NUM_NC;  // CS is tied low on the board
   ic.pclk_hz = HALO_WT32_PCLK_HZ;
   ic.trans_queue_depth = MAX_BUFS + 2;
   ic.on_color_trans_done = on_sent;

@@ -255,8 +255,8 @@ void hd_regs(char *out, int n) {
 // ---------- Start ----------
 static bool io_open(uint32_t hz) {
   esp_lcd_panel_io_spi_config_t ic = {};
-  ic.cs_gpio_num = HALO_PIN_LCD_CS;
-  ic.dc_gpio_num = HALO_PIN_LCD_DC;
+  ic.cs_gpio_num = (gpio_num_t)HALO_PIN_LCD_CS;
+  ic.dc_gpio_num = (gpio_num_t)HALO_PIN_LCD_DC;
   ic.spi_mode = 0;
   ic.pclk_hz = hz;
   ic.trans_queue_depth = MAX_BUFS + 2;

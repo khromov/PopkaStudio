@@ -49,7 +49,7 @@ static inline bool ota_wanted() {
 #include <WiFiUdp.h>
 #include <esp_mac.h>
 #include <esp_ota_ops.h>
-#include <mbedtls/sha256.h>
+#include <psa/crypto.h>
 
 #define OTA_PORT 3232     // TCP: a new firmware from the studio
 #define OTA_HELLO 3233    // UDP: who is here
@@ -90,7 +90,9 @@ static bool ota_receive(WiFiClient &c) {
     char proof_in[sizeof(FN_OTA_KEY) + 40];
     snprintf(proof_in, sizeof proof_in, "%s:%s", FN_OTA_KEY, nonce);
     uint8_t h[32];
-    mbedtls_sha256((const uint8_t *)proof_in, strlen(proof_in), h, 0);
+    size_t hn = 0;
+    if (psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)proof_in, strlen(proof_in), h, sizeof h, &hn) != PSA_SUCCESS || hn != sizeof h)
+      return LOG("ota: no SHA-256\n"), false;  // (nothing to check a proof against: nobody gets in)
     ota_hex(h, 32, want);
   }
   c.printf("POPKA-OTA 2 %s\n", nonce);

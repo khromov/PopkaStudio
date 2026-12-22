@@ -8,7 +8,7 @@
 //
 //   music_begin → ms_scan: each file's title and artist (MP3: the ID3v2 tag's TIT2/TPE1; else the file's name, "microSD"),
 //   its length (MP3: the Xing/Info or VBRI frame count, else the size over the bitrate; WAV: the data's size)
-//   → ms_dec_loop (core 0, stack in PSRAM): the file → the Helix MP3 decoder (Arduino-ESP32 3.3.11's mp3dec.h, as the
+//   → ms_dec_loop (core 0, stack in PSRAM): the file → the Helix MP3 decoder (Arduino-ESP32's mp3dec.h, as the
 //   Radio's) or the WAV's samples → mono → 22 050 Hz (the speaker's: a 2-tap average and linear steps, radio_net.h's
 //   way) → a PCM ring in PSRAM → the speaker's fill (mu_fill → ms_fill, in the audio task).
 //

@@ -210,9 +210,9 @@ curl -fsSL https://raw.githubusercontent.com/PopaSpinka/PopkaStudio/main/install
 запусти `./install.sh`.
 
 PopkaStudio ставится в свою папку (`~/PopkaStudio`): свой Python с numpy, Pillow и pyserial
-([uv](https://docs.astral.sh/uv/)), [arduino-cli](https://arduino.github.io/arduino-cli/) и шрифты. Ядро ESP32 3.3.11
+([uv](https://docs.astral.sh/uv/)), [arduino-cli](https://arduino.github.io/arduino-cli/) и шрифты. Ядро ESP32 4.0.0
 и его инструменты arduino-cli кладёт к себе — `~/Library/Arduino15` на Mac, `~/.arduino15` на Linux, — они весят
-больше всего: около 7 ГБ, первый раз 5–20 минут. На Linux один раз спросит пароль — чтобы
+больше всего: около 9 ГБ, первый раз 5–20 минут. На Linux один раз спросит пароль — чтобы
 открыть тебе USB-порт (потом выйти из системы и войти снова).
 
 Потом:

@@ -5,7 +5,7 @@
 #   or, in a copy you cloned:  powershell -ExecutionPolicy Bypass -File .\install.ps1     (run it again any time to update:
 #                              your own changes to its files come along - studio\keep.py; "popkastudio back" - the version before)
 #
-# It installs: uv (Python and its libraries numpy, Pillow, pyserial), arduino-cli and the ESP32 core 3.3.11 (to build
+# It installs: uv (Python and its libraries numpy, Pillow, pyserial), arduino-cli and the ESP32 core 4.0.0 (to build
 # and upload the firmware), the fonts, the command popkastudio (bin\popkastudio.cmd) and a Start menu shortcut.
 # Needs git (winget install --id Git.Git -e). The board's USB (ESP32-S3/P4 native USB) needs no driver on Windows 10+.
 #
@@ -27,7 +27,7 @@ $ProgressPreference = 'SilentlyContinue'  # (Invoke-WebRequest's progress bar ma
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $Repo = if ($env:POPKASTUDIO_REPO) { $env:POPKASTUDIO_REPO } else { 'https://github.com/PopaSpinka/PopkaStudio.git' }
-$Core = 'esp32:esp32@3.3.11'
+$Core = 'esp32:esp32@4.0.0'
 $EspUrl = 'https://espressif.github.io/arduino-esp32/package_esp32_index.json'
 $UvZip = 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip'
 $CliZip = 'https://downloads.arduino.cc/arduino-cli/arduino-cli_latest_Windows_64bit.zip'
@@ -146,7 +146,7 @@ if (-not (Test-Path $Cli)) {
 Mark core
 $cores = (& $Cli core list 2>$null) -join "`n"
 if ($env:POPKASTUDIO_SKIP_CORE -eq '1') { Note '(the ESP32 core skipped: POPKASTUDIO_SKIP_CORE)' }
-elseif ($cores -notmatch '(?m)^esp32:esp32 +3\.3\.11 ') {
+elseif ($cores -notmatch '(?m)^esp32:esp32 +4\.0\.0 ') {
   Say 'The ESP32 tools - the longest step (1.5-3 GB, 5-20 minutes)'
   Run $Cli core update-index --additional-urls $EspUrl
   Run $Cli core install $Core --additional-urls $EspUrl

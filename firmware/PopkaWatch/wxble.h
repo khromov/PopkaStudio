@@ -7,7 +7,7 @@
 //
 // The roles are the station's turned round (docs/iphone-app.md): an app in the background can't be found by others and
 // the phone's address changes, so the phone keeps a pending connection to its watch and the watch is the server. A visit
-// (wxb_task, core 0, the board held awake): Bluetooth on (~70 KB of internal memory, given back after) with the
+// (wxb_task, core 0, the board held awake): Bluetooth on (~92 KB of internal memory, given back after) with the
 // PopkaWatch service, advertising every 20–30 ms for WXB_WINDOW_S (WXB_FIRST_S after a start — the app's first pairing);
 // iOS connects by itself, even with the app in the background, and the app subscribes to the report; the watch notifies
 // its report — the station's request (station_proto.h: the battery, its cities, the battery run 'U'), then blocks
@@ -30,7 +30,7 @@
 // - the phone's developer settings ('C') replace the 15 and the 60 minutes (every N; "also while dark" — dark too);
 // - no phone came or no answer: again after 2, 5, 15, then every 45 minutes (the same moments only).
 // - room first (1 Dec 2026: the agent's microphone at night took ~15 KB of internal memory for good, the morning's
-//   exchange hung in BLEDevice::init — NimBLE waits for its host with no time limit — and held the board awake): a
+//   exchange hung in the library's start — it waited for its host with no time limit (the core 4.0: 5 s) — and held the board awake): a
 //   visit starts only with WXB_NEED_KB of internal memory free (WXB_NEED_BLOCK_KB in one piece) — short of it, not this
 //   time; a visit still busy WXB_STUCK_S after its window — the watch restarts (its log says why).
 // Commands: wxble — the state; wxble sync — a visit now; wxble pair — a visit of 120 s (to pair); wxble every N — old
@@ -39,18 +39,7 @@
 #pragma once
 
 #if FN_WXBLE && !defined(__EMSCRIPTEN__)
-// (BLEDevice::deinit deletes the server object only — its service and characteristics stay, ~2 KB of internal memory a
-// visit: 96 -> 88 KB in four visits, 1 Dec 2026; PhoneLink saw it too. BLEService's destructor is private and nothing in
-// the library calls it — opened here, for this file only, to give them back after each visit. The standard headers
-// first: they keep their own)
-#include <Arduino.h>
-#include <map>
-#include <string>
-#define private public
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEService.h>
-#undef private
+#include <BLE.h>
 #include <Preferences.h>
 #include "station_proto.h"
 
@@ -77,7 +66,7 @@
 #define WXB_AOD_MIN 15        // Always On: every 15 minutes
 #define WXB_DARK_MIN 60       // dark: every hour
 #define WXB_FIRST_S 90        // after a start: time to pair (the app's Find your watch)
-#define WXB_NEED_KB 92        // internal memory free for Bluetooth (a visit takes ~70 KB, gives it back)
+#define WXB_NEED_KB 110       // internal memory free for Bluetooth (a visit takes ~92 KB, gives it back; 74 KB before the core 4.0 — 92 here)
 // The largest piece: measured 4 Dec 2026 (wxble pinch N) — the largest single request of a visit is 9356 bytes (the
 // controller); with 11 KB in one piece a visit is whole, with 8 "Bluetooth did not start" (softly). It was 30 by guess,
 // above the 28 KB the board always has — after 4 h on the wrist no visit started any more (boards/amoled206/beacon.md)
@@ -144,9 +133,8 @@ static volatile uint8_t wxb_mode;  // the visit going on
 static volatile bool wxb_cancel;   // Cancel on the pairing screen: the window ends now
 static int wxb_report_n;        // the last report's bytes
 // Bluetooth's side (the server lives one visit)
-static BLEServer *wxb_srv;
-static BLEService *wxb_svc;
-static BLECharacteristic *wxb_rep_ch, *wxb_ans_ch;
+static BLEServer wxb_srv;
+static BLECharacteristic wxb_rep_ch;
 static volatile bool wxb_linked, wxb_sub;
 static volatile uint16_t wxb_conn, wxb_mtu;
 static volatile uint32_t wxb_link_ms, wxb_sub_ms;
@@ -408,55 +396,48 @@ static int wxb_take(int &cities) {
 }
 
 // ---------- Bluetooth: the server for one visit ----------
-class WxbLink : public BLEServerCallbacks {
-  void onConnect(BLEServer *, ble_gap_conn_desc *d) override { wxb_conn = d->conn_handle, wxb_linked = true, wxb_link_ms = millis(); }
-  void onDisconnect(BLEServer *, ble_gap_conn_desc *) override { wxb_linked = false, wxb_sub = false; }
-  void onMtuChanged(BLEServer *, ble_gap_conn_desc *, uint16_t m) override { wxb_mtu = m; }
-};
-class WxbReport : public BLECharacteristicCallbacks {
-  void onSubscribe(BLECharacteristic *, ble_gap_conn_desc *, uint16_t v) override {
-    if (v & 1) wxb_sub = true, wxb_sub_ms = millis();
+static void wxb_connected(BLEServer &, const BLEConnInfo &c) { wxb_conn = c.getHandle(), wxb_linked = true, wxb_link_ms = millis(); }
+static void wxb_disconnected(BLEServer &, const BLEConnInfo &, uint8_t) { wxb_linked = false, wxb_sub = false; }
+static void wxb_mtu_told(BLEServer &, const BLEConnInfo &, uint16_t m) { wxb_mtu = m; }
+static void wxb_subscribed(BLECharacteristic &, const BLEConnInfo &, uint16_t v) {
+  if (v & 1) wxb_sub = true, wxb_sub_ms = millis();
+}
+static void wxb_answered(BLECharacteristic &c, const BLEConnInfo &) {  // a piece of the answer: [index, count] + bytes; index 0 begins it
+  size_t len = 0;
+  const uint8_t *d = c.getValue(&len);
+  const int n = len;
+  if (!d || n < 2 || !wxb_ans) return;
+  if (d[0] == 0) wxb_ans_n = 0, wxb_ans_done = false;
+  const int k = min(n - 2, WXB_ANS_MAX - wxb_ans_n);
+  if (k > 0) memcpy(wxb_ans + wxb_ans_n, d + 2, k), wxb_ans_n += k;
+  if (d[0] + 1 >= d[1]) {
+    wxb_ans_done = true;
+    if (wxb_sig) xSemaphoreGive(wxb_sig);
   }
-};
-class WxbAnswer : public BLECharacteristicCallbacks {  // a piece of the answer: [index, count] + bytes; index 0 begins it
-  void onWrite(BLECharacteristic *c) override {
-    const String v = c->getValue();
-    const uint8_t *d = (const uint8_t *)v.c_str();
-    const int n = v.length();
-    if (n < 2 || !wxb_ans) return;
-    if (d[0] == 0) wxb_ans_n = 0, wxb_ans_done = false;
-    const int k = min(n - 2, WXB_ANS_MAX - wxb_ans_n);
-    if (k > 0) memcpy(wxb_ans + wxb_ans_n, d + 2, k), wxb_ans_n += k;
-    if (d[0] + 1 >= d[1]) {
-      wxb_ans_done = true;
-      if (wxb_sig) xSemaphoreGive(wxb_sig);
-    }
-  }
-};
-static WxbLink wxb_cb_link;
-static WxbReport wxb_cb_report;
-static WxbAnswer wxb_cb_answer;
+}
 
+// (false — whatever did start is ended by wxb_run, as after a visit)
 static bool wxb_ble_on() {
-  if (!BLEDevice::init(PL_NAME)) return LOG("wxble: Bluetooth did not start\n"), false;
-  BLEDevice::setMTU(247);
-  wxb_srv = BLEDevice::createServer();
+  if (const BTStatus st = BLE.begin(PL_NAME); !st) return LOG("wxble: Bluetooth did not start (%s)\n", st.toString()), false;
+  BLE.setMTU(247);
+  wxb_srv = BLE.createServer();
   if (!wxb_srv) return LOG("wxble: no server\n"), false;
-  wxb_srv->setCallbacks(&wxb_cb_link);
-  BLEService *svc = wxb_svc = wxb_srv->createService(PL_SERVICE);
-  wxb_rep_ch = svc->createCharacteristic(PL_REPORT, BLECharacteristic::PROPERTY_NOTIFY);
-  wxb_rep_ch->setCallbacks(&wxb_cb_report);
-  wxb_ans_ch = svc->createCharacteristic(PL_ANSWER, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
-  wxb_ans_ch->setCallbacks(&wxb_cb_answer);
+  wxb_srv.onConnect(wxb_connected), wxb_srv.onDisconnect(wxb_disconnected), wxb_srv.onMtuChanged(wxb_mtu_told);
+  wxb_srv.advertiseOnDisconnect(false);  // (one phone a visit: gone — the visit is over)
+  BLEService svc = wxb_srv.createService(PL_SERVICE);
+  wxb_rep_ch = svc.createCharacteristic(PL_REPORT, BLEProperty::Notify, BLEPermission::None);
+  wxb_rep_ch.onSubscribe(wxb_subscribed);
+  svc.createCharacteristic(PL_ANSWER, BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen).onWrite(wxb_answered);
 #if HAS_VOICE
   if (wxb_mode == WXB_VOICE) wxv_ble(svc);
 #endif
-  svc->start();
-  BLEAdvertising *adv = BLEDevice::getAdvertising();
-  adv->addServiceUUID(PL_SERVICE);
-  adv->setScanResponse(true);
-  adv->setMinInterval(0x20), adv->setMaxInterval(0x30);  // 20–30 ms: Apple's advice for a short, quick find
-  BLEDevice::startAdvertising();
+  if (const BTStatus st = wxb_srv.start(); !st) return LOG("wxble: the service did not start (%s)\n", st.toString()), false;
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.clearServiceUUIDs();  // (kept from the last visit: it would be there twice)
+  adv.addServiceUUID(PL_SERVICE);
+  adv.setScanResponse(true);
+  adv.setInterval(20, 30);  // ms: Apple's advice for a short, quick find
+  if (const BTStatus st = BLE.startAdvertising(); !st) return LOG("wxble: no advertising (%s)\n", st.toString()), false;
   return true;
 }
 
@@ -468,8 +449,7 @@ static void wxb_notify(const uint8_t *buf, int len) {  // the report in pieces o
     const int k = min(body, len - i * body);
     piece[0] = i, piece[1] = count;
     memcpy(piece + 2, buf + i * body, k);
-    wxb_rep_ch->setValue(piece, k + 2);
-    wxb_rep_ch->notify();
+    wxb_rep_ch.notify(piece, k + 2);
     vTaskDelay(pdMS_TO_TICKS(count > 4 ? 12 : 8));  // (the stack's buffers: a long report goes a little slower)
   }
 }
@@ -558,7 +538,7 @@ static bool wxb_visit() {
     }
 #endif
     step(3, millis());
-    if (wxb_linked) wxb_srv->disconnect(wxb_conn);
+    if (wxb_linked) wxb_srv.disconnect(wxb_conn);
     for (int i = 0; i < 50 && wxb_linked; i++) vTaskDelay(pdMS_TO_TICKS(10));
     step(4, millis());
   } else {
@@ -640,18 +620,16 @@ static void wxb_run() {
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
       (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
       (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
-  // No link left when Bluetooth goes (9 Dec 2026, the firmware's review): deinit deletes the server first and stops
-  // NimBLE after — a link still up then (a phone that connected but never subscribed, or one whose goodbye did not come
-  // in 0.5 s) sends its disconnect into the deleted server: its map and its lock, freed. Nobody new comes in meanwhile,
-  // and the one there is asked to go, up to 3 s. A visit that ended as ever (the phone gone) waits nothing here
-  if (wxb_srv) BLEDevice::stopAdvertising();
-  if (wxb_linked && wxb_srv) wxb_srv->disconnect(wxb_conn);
+  // No link left when Bluetooth goes (a phone that connected but never subscribed, or one whose goodbye did not come in
+  // 0.5 s): nobody new comes in meanwhile, and the one there is asked to go, up to 3 s — it hears a goodbye, not a link
+  // cut off. A visit that ended as ever (the phone gone) waits nothing here
+  if (wxb_srv) BLE.stopAdvertising();
+  if (wxb_linked && wxb_srv) wxb_srv.disconnect(wxb_conn);
   for (int i = 0; i < 300 && wxb_linked; i++) vTaskDelay(pdMS_TO_TICKS(10));
   if (wxb_linked) LOG("wxble: the phone did not let go in 3 s — Bluetooth off anyway\n");
-  BLEDevice::deinit(false);  // (Bluetooth off — its memory back; it starts again for the next visit)
+  BLE.end(false);  // (Bluetooth off — its memory back, the service's too; it starts again for the next visit)
   wxb_linked = wxb_sub = false;
-  delete wxb_rep_ch, delete wxb_ans_ch, delete wxb_svc;  // (what deinit leaves — see the includes)
-  wxb_srv = nullptr, wxb_svc = nullptr, wxb_rep_ch = wxb_ans_ch = nullptr;
+  wxb_srv = BLEServer(), wxb_rep_ch = BLECharacteristic();
 #if HAS_VOICE
   wxv_ble_off();
 #endif

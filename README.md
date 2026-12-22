@@ -217,8 +217,8 @@ Prefer to look first? `git clone https://github.com/PopaSpinka/PopkaStudio.git`,
 
 It puts PopkaStudio into its folder (`~/PopkaStudio`): its own Python with numpy, Pillow and pyserial
 ([uv](https://docs.astral.sh/uv/)), [arduino-cli](https://arduino.github.io/arduino-cli/) and the fonts. The ESP32 core
-3.3.11 and its tools go where arduino-cli keeps them — `~/Library/Arduino15` on a Mac, `~/.arduino15` on Linux — and
-they are the big part: about 7 GB, 5–20 minutes the first time. On
+4.0.0 and its tools go where arduino-cli keeps them — `~/Library/Arduino15` on a Mac, `~/.arduino15` on Linux — and
+they are the big part: about 9 GB, 5–20 minutes the first time. On
 Linux it asks for your password once, to let you use the USB port (then log out and back in).
 
 Then:

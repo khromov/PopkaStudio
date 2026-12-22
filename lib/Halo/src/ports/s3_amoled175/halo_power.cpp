@@ -554,7 +554,7 @@ void halo_motion_listen(bool on) {
 // The CPU's own power off in light sleep (29 Nov 2026, the Always On research: ~0.65 mA less by Espressif's numbers): its
 // state kept in retention memory (~8.6 KB internal, taken at the first sleep — Wi-Fi is off then). The command sleepcpu
 // on|off — to compare
-#if defined(ESP_SLEEP_POWER_DOWN_CPU) && ESP_SLEEP_POWER_DOWN_CPU
+#if CONFIG_PM_ESP_SLEEP_POWER_DOWN_CPU  // (ESP_SLEEP_POWER_DOWN_CPU before ESP-IDF 6)
 static volatile bool cpu_pd_want = true;
 static bool cpu_pd_on;
 static void cpu_pd_apply() {
@@ -911,7 +911,7 @@ static void sb_apply(uint16_t f, bool on) {
       sb_rc_slow = false, clock_ready = false;  // (the next sleep sets the fast one up again)
     }
   }
-#if defined(ESP_SLEEP_POWER_DOWN_CPU) && ESP_SLEEP_POWER_DOWN_CPU
+#if CONFIG_PM_ESP_SLEEP_POWER_DOWN_CPU  // (ESP_SLEEP_POWER_DOWN_CPU before ESP-IDF 6)
   if (f & SB_NOCPUPD) cpu_pd_want = !on;
 #endif
 }

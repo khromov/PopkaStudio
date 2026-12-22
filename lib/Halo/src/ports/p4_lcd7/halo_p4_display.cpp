@@ -164,7 +164,7 @@ bool hd_begin(uint8_t brightness) {
   esp_lcd_dpi_panel_config_t dpi = {};
   dpi.dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT;
   dpi.dpi_clock_freq_mhz = 52;
-  dpi.pixel_format = pixel_bytes == 3 ? LCD_COLOR_PIXEL_FORMAT_RGB888 : LCD_COLOR_PIXEL_FORMAT_RGB565;
+  dpi.in_color_format = pixel_bytes == 3 ? LCD_COLOR_FMT_RGB888 : LCD_COLOR_FMT_RGB565;
   dpi.num_fbs = 2;
   dpi.video_timing.h_size = HALO_FB_W;
   dpi.video_timing.v_size = HALO_FB_H;

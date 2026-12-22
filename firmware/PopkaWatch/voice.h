@@ -27,8 +27,8 @@
 // phone told 'P'), the hold commits it (wxv_start at 0.45 s: 'S' and the voice); B — while the Agent is on the screen
 // and the watch is awake (wxv_standby), a voice visit keeps its link open (wxble.h wxb_visit), so a hold finds the
 // phone already there; it ends ~1.5 s after the Agent leaves or the screen goes to Always On.
-// Memory: the visit's Bluetooth (~70 KB internal) and the microphones' bus (~15 KB + 3.3 KB of DMA) together; the
-// voice's own buffers are PSRAM. Commands: voice — the last session's numbers.
+// Memory: the visit's Bluetooth (~92 KB internal; ~70 before the core 4.0) and the microphones' bus (~15 KB + 3.3 KB
+// of DMA) together; the voice's own buffers are PSRAM. Commands: voice — the last session's numbers.
 // Included from wxble.h (FN_WXBLE and an Agent layer).
 #pragma once
 #include <host/ble_hs.h>
@@ -61,7 +61,7 @@ static int16_t *wxv_ring;
 static volatile uint32_t wxv_w, wxv_r;  // samples written (the microphones), sent
 static uint32_t wxv_t0;                // the session's start (ms)
 static uint32_t wxv_up_ms;             // let go (ms)
-static BLECharacteristic *wxv_ch, *wxv_tx_ch;
+static volatile uint16_t wxv_ch;       // the voice's characteristic by its number (0 — nobody listens): read by the voice's task
 // What the phone wrote (the Bluetooth task) — read by the frame (talk.h, wxv_read) under wxv_mux
 struct WxvText {
   char q[WXV_Q_MAX + 1], a[WXV_A_MAX + 1];
@@ -104,9 +104,7 @@ static inline uint8_t wxv_nibble(int s) {
 }
 
 // ---------- Bluetooth ----------
-class WxvVoiceSub : public BLECharacteristicCallbacks {
-  void onSubscribe(BLECharacteristic *, ble_gap_conn_desc *, uint16_t v) override { wxv_sub = v & 1; }
-};
+static void wxv_subscribed(BLECharacteristic &c, const BLEConnInfo &, uint16_t v) { wxv_ch = c.getHandle(), wxv_sub = v & 1; }
 static void wxv_took(const uint8_t *m, int n) {  // a whole message from the phone
   if (n < 1 || !wxv_tx) return;
   WxvText &T = *wxv_tx;
@@ -137,32 +135,25 @@ static void wxv_took(const uint8_t *m, int n) {  // a whole message from the pho
   portEXIT_CRITICAL(&wxv_mux);
   if (m[0] == 'Z' || m[0] == 'X') wxv_answered = true, wxv_want = false;  // (the session is over: the visit hangs up)
 }
-class WxvTextIn : public BLECharacteristicCallbacks {  // pieces [index, count] + bytes; index 0 begins a message
-  void onWrite(BLECharacteristic *c) override {
-    const String v = c->getValue();
-    const uint8_t *d = (const uint8_t *)v.c_str();
-    const int n = v.length();
-    if (n < 2 || !wxv_in) return;
-    if (d[0] == 0) wxv_in_n = 0;
-    const int k = min(n - 2, WXV_Q_MAX + WXV_A_MAX + 8 - wxv_in_n);
-    if (k > 0) memcpy(wxv_in + wxv_in_n, d + 2, k), wxv_in_n += k;
-    if (d[0] + 1 >= d[1]) wxv_took(wxv_in, wxv_in_n), wxv_in_n = 0;
-  }
-};
-static WxvVoiceSub wxv_cb_sub;
-static WxvTextIn wxv_cb_text;
+static void wxv_text(BLECharacteristic &c, const BLEConnInfo &) {  // pieces [index, count] + bytes; index 0 begins a message
+  size_t len = 0;
+  const uint8_t *d = c.getValue(&len);
+  const int n = len;
+  if (!d || n < 2 || !wxv_in) return;
+  if (d[0] == 0) wxv_in_n = 0;
+  const int k = min(n - 2, WXV_Q_MAX + WXV_A_MAX + 8 - wxv_in_n);
+  if (k > 0) memcpy(wxv_in + wxv_in_n, d + 2, k), wxv_in_n += k;
+  if (d[0] + 1 >= d[1]) wxv_took(wxv_in, wxv_in_n), wxv_in_n = 0;
+}
 
 // (7 Dec 2026: asking the link for 15 ms — 15/15 and 15–30 — iOS kept 30 ms both times: the interval is the phone's)
-static void wxv_ble(BLEService *svc) {  // (wxb_ble_on: a voice visit's two more characteristics)
+static void wxv_ble(BLEService &svc) {  // (wxb_ble_on: a voice visit's two more characteristics)
   wxv_sub = false;
-  wxv_ch = svc->createCharacteristic(PL_VOICE, BLECharacteristic::PROPERTY_NOTIFY);
-  wxv_ch->setCallbacks(&wxv_cb_sub);
-  wxv_tx_ch = svc->createCharacteristic(PL_TEXT, BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR);
-  wxv_tx_ch->setCallbacks(&wxv_cb_text);
+  svc.createCharacteristic(PL_VOICE, BLEProperty::Notify, BLEPermission::None).onSubscribe(wxv_subscribed);
+  svc.createCharacteristic(PL_TEXT, BLEProperty::Write | BLEProperty::WriteNR, BLEPermission::WriteOpen).onWrite(wxv_text);
 }
 static void wxv_ble_off() {
-  delete wxv_ch, delete wxv_tx_ch;
-  wxv_ch = wxv_tx_ch = nullptr, wxv_sub = false;
+  wxv_ch = 0, wxv_sub = false;
 }
 
 // One notification; false — the stack had no room now (try again a moment later)
@@ -170,7 +161,7 @@ static bool wxv_send(const uint8_t *b, int n) {
   if (!wxv_ch || !wxb_linked) return false;
   os_mbuf *om = ble_hs_mbuf_from_flat(b, n);
   if (!om) return false;
-  if (ble_gatts_notify_custom(wxb_conn, wxv_ch->getHandle(), om) != 0) return false;  // (om is the stack's either way)
+  if (ble_gatts_notify_custom(wxb_conn, wxv_ch, om) != 0) return false;  // (om is the stack's either way)
   wxv_sent++, wxv_bytes += n;
   return true;
 }

@@ -188,17 +188,10 @@ static inline void IRAM_ATTR m2m_done(M2M &m) {
 }
 
 static bool m2m_init(M2M &m, int pieces, int prio, gdma_event_callback_t eof) {
-  gdma_channel_alloc_config_t tc = {};
-  tc.direction = GDMA_CHANNEL_DIRECTION_TX;
-  tc.flags.reserve_sibling = 1;
-  if (gdma_new_ahb_channel(&tc, &m.tx) != ESP_OK) return false;
-  gdma_channel_alloc_config_t rc = {};
-  rc.direction = GDMA_CHANNEL_DIRECTION_RX;
-  rc.sibling_chan = m.tx;
-  if (gdma_new_ahb_channel(&rc, &m.rx) != ESP_OK) return false;
+  gdma_channel_alloc_config_t ac = {};
+  if (gdma_new_ahb_channel(&ac, &m.tx, &m.rx) != ESP_OK) return false;  // (the two of one pair)
   gdma_trigger_t trig = {};
-  trig.periph = GDMA_TRIG_PERIPH_M2M;
-  trig.bus_id = SOC_GDMA_BUS_ANY;
+  trig.bus_id = SOC_GDMA_BUS_ANY;  // (memory to memory)
   uint32_t mask = 0;
   gdma_get_free_m2m_trig_id_mask(m.tx, &mask);
   trig.instance_id = __builtin_ctz(mask);
@@ -502,14 +495,14 @@ static int stream_start() {
   c.timings.hsync_pulse_width = 10, c.timings.hsync_back_porch = 10, c.timings.hsync_front_porch = 20;
   c.timings.vsync_pulse_width = 10, c.timings.vsync_back_porch = 10, c.timings.vsync_front_porch = 10;
   c.data_width = 16;
-  c.bits_per_pixel = 16;
+  c.in_color_format = LCD_COLOR_FMT_RGB565;
   c.num_fbs = 0;
   c.bounce_buffer_size_px = HALO_W * BB_ROWS;
   c.dma_burst_size = 64;
-  c.hsync_gpio_num = HALO_PIN_HSYNC, c.vsync_gpio_num = HALO_PIN_VSYNC, c.de_gpio_num = HALO_PIN_DE;
-  c.pclk_gpio_num = HALO_PIN_PCLK, c.disp_gpio_num = -1;
+  c.hsync_gpio_num = (gpio_num_t)HALO_PIN_HSYNC, c.vsync_gpio_num = (gpio_num_t)HALO_PIN_VSYNC, c.de_gpio_num = (gpio_num_t)HALO_PIN_DE;
+  c.pclk_gpio_num = (gpio_num_t)HALO_PIN_PCLK, c.disp_gpio_num = GPIO_NUM_NC;
   const int pins[16] = HALO_LCD_DATA_PINS;
-  for (int i = 0; i < 16; i++) c.data_gpio_nums[i] = pins[i];
+  for (int i = 0; i < 16; i++) c.data_gpio_nums[i] = (gpio_num_t)pins[i];
   c.flags.no_fb = 1;
   if (esp_lcd_new_rgb_panel(&c, &panel) != ESP_OK) {
     LOG("display: the RGB bus did not start\n");

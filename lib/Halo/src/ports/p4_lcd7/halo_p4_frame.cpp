@@ -18,7 +18,7 @@
 #if CONFIG_IDF_TARGET_ESP32P4
 #include "halo_p4.h"
 #include "halo_spans.h"
-#include "halo_p4_fbcpy.h"
+#include <esp_private/async_memcpy_dma2d.h>
 #include <driver/gpio.h>
 #include <esp_cache.h>
 #include <esp_timer.h>
@@ -127,11 +127,11 @@ static void rotate_band(const uint16_t *t, uint16_t *r, int w, int rows) {
   }
 }
 #endif
-static esp_async_fbcpy_handle_t fbcpy;
+static async_memcpy_dma2d_handle_t fbcpy;
 static SemaphoreHandle_t copy_done, frame_sent;
 static volatile int copies_left;
 
-static bool IRAM_ATTR on_copied(esp_async_fbcpy_handle_t, esp_async_fbcpy_event_data_t *, void *) {
+static bool IRAM_ATTR on_copied(async_memcpy_dma2d_handle_t, async_memcpy_dma2d_event_data_t *, void *) {
   BaseType_t woken = pdFALSE;
   xSemaphoreGiveFromISR(copy_done, &woken);
   return woken == pdTRUE;
@@ -142,23 +142,23 @@ static void send_task(void *) {
   Send s;
   for (;;) {
     xQueueReceive(to_send, &s, portMAX_DELAY);
-    esp_async_fbcpy_trans_desc_t t = {};
+    async_memcpy_dma2d_trans_desc_t t = {};
     t.src_buffer = s.tile, t.dst_buffer = job_fb;
-    t.dst_buffer_size_x = HALO_FB_W, t.dst_buffer_size_y = HALO_FB_H;
+    t.dst_stride = HALO_FB_W, t.dst_height = HALO_FB_H;
 #ifdef HALO_P4_TALL  // (a turned band: s.rows wide, s.w tall; its corner — where the band's (x0 + w - 1, y) or (x0, y + rows - 1) lands)
-    t.src_buffer_size_x = t.copy_size_x = s.rows, t.src_buffer_size_y = t.copy_size_y = s.w;
+    t.src_stride = t.copy_width = s.rows, t.src_height = t.copy_height = s.w;
 #ifdef HALO_P4_TALL_CCW
-    t.dst_offset_x = HALO_P4_FB_X(s.x0, s.y + s.rows - 1), t.dst_offset_y = HALO_P4_FB_Y(s.x0, s.y);
+    t.dst_x = HALO_P4_FB_X(s.x0, s.y + s.rows - 1), t.dst_y = HALO_P4_FB_Y(s.x0, s.y);
 #else
-    t.dst_offset_x = HALO_P4_FB_X(s.x0, s.y), t.dst_offset_y = HALO_P4_FB_Y(s.x0 + s.w - 1, s.y);
+    t.dst_x = HALO_P4_FB_X(s.x0, s.y), t.dst_y = HALO_P4_FB_Y(s.x0 + s.w - 1, s.y);
 #endif
 #else
-    t.src_buffer_size_x = t.copy_size_x = s.w, t.src_buffer_size_y = t.copy_size_y = s.rows;
-    t.dst_offset_x = s.x0, t.dst_offset_y = s.y;
+    t.src_stride = t.copy_width = s.w, t.src_height = t.copy_height = s.rows;
+    t.dst_x = s.x0, t.dst_y = s.y;
 #endif
-    t.pixel_format_unique_id.color_type_id = COLOR_TYPE_ID(COLOR_SPACE_RGB, COLOR_PIXEL_RGB565);
+    t.pixel_format = ESP_COLOR_FOURCC_RGB16;
     const uint32_t t0 = trace_now();
-    if (esp_async_fbcpy(fbcpy, &t, on_copied, nullptr) == ESP_OK) xSemaphoreTake(copy_done, pdMS_TO_TICKS(100));
+    if (esp_async_memcpy_dma2d(fbcpy, &t, on_copied, nullptr) == ESP_OK) xSemaphoreTake(copy_done, pdMS_TO_TICKS(100));
     trace_span(TR_DMA, t0, s.y / HALO_ROWS);
 #ifdef HALO_P4_TALL
     xQueueSend(free_turned, &s.tile, portMAX_DELAY);
@@ -189,8 +189,11 @@ static bool tiles_begin() {
     if (!t) return false;
     xQueueSend(free_tiles, &t, 0);
   }
-  esp_async_fbcpy_config_t c = {};
-  return esp_async_fbcpy_install(&c, &fbcpy) == ESP_OK;
+  // (backlog: more than the one copy at a time — a copy's slot is free only after its callback, and by then the other core
+  // may have sent the next)
+  async_memcpy_dma2d_config_t c = {};
+  c.backlog = 4, c.dma_burst_size = 128;  // (128 — as esp_lcd's own)
+  return esp_async_memcpy_install_dma2d(&c, &fbcpy) == ESP_OK;
 }
 
 static void clear_part() {

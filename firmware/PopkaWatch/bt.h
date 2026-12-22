@@ -5,8 +5,8 @@
 // It starts a moment after the first frames (bt_tick, from loop): the panel's buffers are in internal memory by then.
 #pragma once
 
-// One at a time with Wi-Fi: Bluetooth keeps ~71 KB of internal memory (NimBLE, the core keeps it internal), Wi-Fi needs
-// ~65 KB to start, and next to the panel's buffers there are 103 KB free — both on crashed at the first frame (the
+// One at a time with Wi-Fi: Bluetooth keeps ~89 KB of internal memory (NimBLE, the core keeps it internal; ~71 KB
+// before the core 4.0), Wi-Fi needs ~65 KB to start, and next to the panel's buffers there are 103 KB free — both on crashed at the first frame (the
 // editor and studio.py turn the other one off). A board whose radio takes both (board.h: HALO_COEX — the C6, its
 // passport's "coex") runs them together: Wi-Fi in, Bluetooth out (bridge.h)
 // The weather over Bluetooth takes Bluetooth itself: on the watch (wxble.h) for its exchanges, on the station (station.h)
@@ -24,7 +24,7 @@
 #if FN_BT && FN_WIFI && !defined(__EMSCRIPTEN__)
 #include "bridge.h"
 #elif FN_BT && !defined(__EMSCRIPTEN__)
-#include <BLEDevice.h>
+#include <BLE.h>
 
 static uint32_t bt_at;  // when to start (ms); 0 — started
 
@@ -36,11 +36,11 @@ static void bt_tick() {
   if (!bt_at || (int32_t)(millis() - bt_at) < 0) return;
   bt_at = 0;
   const unsigned before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
-  BLEDevice::init("PopkaWatch");
-  BLEAdvertising *adv = BLEDevice::getAdvertising();
-  adv->setAppearance(0x00C0);  // a watch (Bluetooth's appearance list: 0x00C0 — generic watch)
-  adv->setScanResponse(true);
-  BLEDevice::startAdvertising();
+  if (const BTStatus st = BLE.begin("PopkaWatch"); !st) return LOG("bt: did not start (%s)\n", st.toString());
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.setAppearance(0x00C0);  // a watch (Bluetooth's appearance list: 0x00C0 — generic watch)
+  adv.setScanResponse(true);
+  BLE.startAdvertising();
   LOG("bt: on, PopkaWatch, free internal %u -> %u KB (largest %u KB)\n", before,
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
       (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));

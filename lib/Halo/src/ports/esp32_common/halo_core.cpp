@@ -29,6 +29,9 @@
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 #include <freertos/task.h>
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+#include <hal/usb_serial_jtag_ll.h>
+#endif
 
 // The log's ring and the trace's archive live in PSRAM; a chip without it (the C6) keeps smaller ones in internal memory
 #if CONFIG_SPIRAM
@@ -261,11 +264,23 @@ static void run_command(char *line) {
 static void hc_trace_tick();
 static const char *reset_name(esp_reset_reason_t r);
 
+// What the computer wrote before Serial.begin (the studio's hello right after a start). The core 4.0 clears the USB's
+// "a packet came" at its begin and never reads that packet: it stays in the receive buffer, the port takes no more, and
+// the board is deaf till it is flashed again (arduino-esp32 #13137; on the 1.43C 6 starts of 6, 22 Dec 2026). So it is
+// taken out by hand, once, and its bytes go first. With the core's own fix there is nothing left here to take
+static uint8_t early[64];  // (the buffer's whole size: one packet)
+static size_t early_n;
+static void take_early() {
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  if (!early_n && usb_serial_jtag_ll_rxfifo_data_available()) early_n = usb_serial_jtag_ll_read_rxfifo(early, sizeof(early));
+#endif
+}
+
 void hc_loop() {
   static char line[192];  // (PopkaStudio's live: a layer's numbers in one line)
-  static size_t len;
-  while (Serial.available()) {
-    const char ch = Serial.read();
+  static size_t len, early_at;
+  while (early_at < early_n || Serial.available()) {
+    const char ch = early_at < early_n ? early[early_at++] : Serial.read();
     if (ch != '\n' && ch != '\r') {
       if (len < sizeof(line) - 1) line[len++] = ch;
       continue;
@@ -284,6 +299,7 @@ void hc_begin(const char *name) {
   Serial.setRxBufferSize(2048);  // (256 by default: lines sent close together — PopkaStudio's live — lost bytes)
 #endif
   Serial.begin(115200);
+  take_early();
   serial_wait(false);
   delay(300);
   LOG("%s start\n", name);

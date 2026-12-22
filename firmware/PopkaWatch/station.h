@@ -15,8 +15,7 @@
 #pragma once
 
 #if HAS_STATION
-#include <BLEDevice.h>
-#include <BLEServer.h>
+#include <BLE.h>
 #include <Preferences.h>
 #include "station_proto.h"
 
@@ -24,8 +23,8 @@ static uint32_t st_ble_at;  // Bluetooth starts after the first Wi-Fi join (ms: 
                             // a join with Bluetooth starting in the middle of it failed (30 Nov 2026: 15 s, "no network")
 static uint32_t st_retry_ms;  // no weather yet, no network: tried again every 20 s (HaloClock alone waits 10 min; the C6's
                               // first join after a start fails now and then — 15 s, "no network" — the next one takes ~3 s)
-static BLEServer *st_server;
-static BLECharacteristic *st_data;
+static BLEServer st_server;
+static BLECharacteristic st_data;
 static volatile bool st_link;               // the watch connected now
 static uint8_t st_req[ST_REQ_MAX + 8];      // its request, as written (the Bluetooth task) …
 static volatile int st_req_n;
@@ -137,39 +136,35 @@ static void st_load() {
 }
 
 // ---------- Bluetooth ----------
-class StLink : public BLEServerCallbacks {
-  void onConnect(BLEServer *) override {
-    st_link = true;
-  }
-  void onDisconnect(BLEServer *) override {
-    st_link = false, st_waiting = false;
-    BLEDevice::startAdvertising();
-  }
-};
-class StReq : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic *c) override {
-    const String v = c->getValue();
-    const int n = min((int)v.length(), (int)sizeof st_req);
-    memcpy(st_req, v.c_str(), n), st_req_n = n, st_req_new = true;
-  }
-};
+static volatile uint16_t st_conn;  // the watch's connection
+static void st_connected(BLEServer &, const BLEConnInfo &c) { st_conn = c.getHandle(), st_link = true; }
+static void st_disconnected(BLEServer &, const BLEConnInfo &, uint8_t) {  // (the library shows the station again by itself)
+  st_link = false, st_waiting = false;
+}
+static void st_asked(BLECharacteristic &c, const BLEConnInfo &) {
+  size_t len = 0;
+  const uint8_t *d = c.getValue(&len);
+  const int n = min((int)len, (int)sizeof st_req);
+  if (d) memcpy(st_req, d, n);
+  st_req_n = n, st_req_new = true;
+}
 
 static void st_ble() {
   const unsigned before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024;
-  BLEDevice::init(ST_NAME);
-  BLEDevice::setMTU(247);
-  st_server = BLEDevice::createServer();
-  st_server->setCallbacks(new StLink());
-  BLEService *svc = st_server->createService(ST_SERVICE);
-  BLECharacteristic *req = svc->createCharacteristic(ST_REQ, BLECharacteristic::PROPERTY_WRITE);
-  req->setCallbacks(new StReq());
-  st_data = svc->createCharacteristic(ST_DATA, BLECharacteristic::PROPERTY_NOTIFY);
-  svc->start();
-  BLEAdvertising *adv = BLEDevice::getAdvertising();
-  adv->addServiceUUID(ST_SERVICE);
-  adv->setScanResponse(true);
-  adv->setMinInterval(0xA0), adv->setMaxInterval(0xB0);  // 100–110 ms: the watch connects within ~0.1 s
-  BLEDevice::startAdvertising();
+  if (const BTStatus st = BLE.begin(ST_NAME); !st) return LOG("station: Bluetooth did not start (%s)\n", st.toString());
+  BLE.setMTU(247);
+  st_server = BLE.createServer();
+  st_server.onConnect(st_connected), st_server.onDisconnect(st_disconnected);
+  st_server.advertiseOnDisconnect(true);
+  BLEService svc = st_server.createService(ST_SERVICE);
+  svc.createCharacteristic(ST_REQ, BLEProperty::Write, BLEPermission::WriteOpen).onWrite(st_asked);
+  st_data = svc.createCharacteristic(ST_DATA, BLEProperty::Notify, BLEPermission::None);
+  if (const BTStatus st = st_server.start(); !st) LOG("station: the service did not start (%s)\n", st.toString());
+  BLEAdvertising adv = BLE.getAdvertising();
+  adv.addServiceUUID(ST_SERVICE);
+  adv.setScanResponse(true);
+  adv.setInterval(100, 110);  // ms: the watch connects within ~0.1 s
+  BLE.startAdvertising();
   LOG("station: Bluetooth on, %s, free internal %u -> %u KB\n", ST_NAME, before,
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
 }
@@ -184,7 +179,7 @@ static void st_send(uint8_t status) {
   if (status == ST_OK)
     for (int i = 0; i < wx_pages; i++) st_put_city(p, wx_city[i]);
   const int len = p - st_ans;
-  uint16_t mtu = st_server->getPeerMTU(st_server->getConnId());
+  uint16_t mtu = st_server.getPeerMTU(st_conn);
   const int piece = min(ST_PIECE, (int)(mtu ? mtu : 23) - 5);
   const int count = (len + piece - 1) / piece;
   static uint8_t buf[ST_PIECE + 2];
@@ -192,8 +187,7 @@ static void st_send(uint8_t status) {
     const int k = min(piece, len - i * piece);
     buf[0] = (uint8_t)i, buf[1] = (uint8_t)count;
     memcpy(buf + 2, st_ans + i * piece, k);
-    st_data->setValue(buf, k + 2);
-    st_data->notify();
+    st_data.notify(buf, k + 2);
     delay(6);  // (the controller's queue: one connection event carries a few)
   }
   st_answers++;

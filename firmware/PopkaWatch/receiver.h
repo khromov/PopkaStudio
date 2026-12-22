@@ -26,7 +26,7 @@
 // firmware with the BLE library says so by itself; this one has only the controller). 4 Dec 2026, the first Load:
 // without this the controller's start hung the 4B with interrupts off — deaf to commands and to a reset over USB,
 // then "reset: INT WATCHDOG" every start
-extern "C" bool btInUse(void) { return true; }
+extern "C" bool bleInUse(void) { return true; }  // (btInUse before the core 4.0 — a name it does not ask any more)
 
 #ifdef HALO_BOARD_LCD4B
 void hd_quiet_zone(uintptr_t *from, uintptr_t *to);  // the port: the memory beside the LCD's bounce buffers

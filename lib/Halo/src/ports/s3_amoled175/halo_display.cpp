@@ -21,9 +21,10 @@
 #include <driver/spi_master.h>
 #include <esp_intr_alloc.h>
 #include <hal/dma_types.h>
+#include <hal/gdma_channel.h>
 #include <hal/gdma_ll.h>
 #include <hal/spi_ll.h>
-#include <soc/gdma_channel.h>
+#include <soc/interrupts.h>
 
 #define X_OFFSET HALO_PANEL_X  // смещение столбцов панели (1.75 — 6, 2.06 — 22, 1.8 — 16, 1.43C — 8)
 #ifndef HALO_PANEL_MADCTL
@@ -646,7 +647,7 @@ bool hd_begin(uint32_t hz, int buffers, uint8_t brightness) {
 
   hc_stage(3);
   // Канал GDMA, который драйвер подключил к SPI2, и своё прерывание «всё ушло»
-  for (int ch = 0; ch < SOC_GDMA_PAIRS_PER_GROUP; ch++)
+  for (int ch = 0; ch < GDMA_LL_AHB_PAIRS_PER_GROUP; ch++)
     if (GDMA.channel[ch].out.peri_sel.sel == SOC_GDMA_TRIG_PERIPH_SPI2) dma_ch = ch;
   if (dma_ch < 0 || esp_intr_alloc(ETS_DMA_OUT_CH0_INTR_SOURCE + dma_ch, ESP_INTR_FLAG_IRAM, dma_isr, nullptr,
                                    &dma_intr) != ESP_OK) {

@@ -3,7 +3,7 @@
 //
 //   Wi-Fi → rn_net (core 0, stack in PSRAM): HTTP/1.0 with Icy-MetaData: 1, redirects followed → a ring of 128 KB in
 //   PSRAM (8 s of 128 kbps); the song's title (StreamTitle) cut out of the stream every icy-metaint bytes
-//   → rn_dec (core 0, stack in PSRAM): the Helix MP3 decoder (in Arduino-ESP32 3.3.11 itself: mp3dec.h) → mono →
+//   → rn_dec (core 0, stack in PSRAM): the Helix MP3 decoder (in Arduino-ESP32 itself: mp3dec.h) → mono →
 //   22 050 Hz (the speaker's, the Music's: a 2-tap average and linear steps) → a PCM ring in PSRAM
 //   → the speaker's fill (sound.h: snd_radio, before the music).
 //

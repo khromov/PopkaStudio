@@ -28,6 +28,7 @@
   "drawn": "rect",
   "compact": true,
   "watch": true,
+  "aod_bright": 38,
   "engine": "build/amoled18",
   "defines": [
     "HALO_BOARD_AMOLED18"

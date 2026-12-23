@@ -375,6 +375,8 @@ static volatile bool hf_hold;
 void hf_bench_hold(bool on) {
   hf_hold = on;
 }
+#endif
+#ifdef HALO_PANEL_IDLE
 static volatile int idle_req = -1;  // halo_display_idle: sent between frames
 void halo_display_idle(bool on) {
   idle_req = on;
@@ -518,12 +520,10 @@ static void frame_task(void *) {
   float lead_avg = 16000;  // от расчёта кадра до его показа, мкс, в среднем
   for (;;) {
     // Ждём свой TE; если он уже пришёл, пока рисовался прошлый кадр (тяжёлый, вслед за проходом), — начинаем сразу
-#ifdef HALO_BOARD_AMOLED206
+#ifdef HALO_PANEL_IDLE
     // (Idle: the panel's passes 66 ms apart; Sleep In: none. Waking — 60 Hz or the panel on asked for: no wait for them,
     // the way out's first frame at once — else it waited up to 66 ms, the longest gap of the way out)
     hd_wait_te(plan_te, idle_req == 0 || power_req == 1 ? 0 : hd_idle() ? 90 : 50);
-#elif defined(HALO_BOARD_AMOLED18)
-    hd_wait_te(plan_te, power_req == 1 ? 0 : 50);  // (in Sleep In no pass comes: waking, no wait for one)
 #else
     hd_wait_te(plan_te, 50);
 #endif
@@ -532,10 +532,8 @@ static void frame_task(void *) {
     stats.ticks += te != tick_te;  // кадр вслед за уже идущим проходом — второй в том же периоде TE
     tick_te = te;
     if (bright_req >= 0) hd_set_brightness(bright_req), bright_req = -1;
-#ifdef HALO_BOARD_AMOLED206
+#ifdef HALO_PANEL_IDLE
     if (idle_req >= 0) hd_set_idle(idle_req), idle_req = -1;
-#endif
-#if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED18)
     if (power_req >= 0) {  // (back from Sleep In: the whole picture again, in case its memory lost a frame meanwhile)
       hd_set_power(power_req);
       if (power_req) halo_damage_all();

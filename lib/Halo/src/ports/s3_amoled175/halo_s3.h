@@ -221,12 +221,15 @@ uint32_t hd_te_blank();                    // пауза TE: с её концо�
 void hd_set_brightness(uint8_t level);       // между кадрами (зовёт движок)
 void hd_set_power(bool on);                  // панель видна / погашена — тоже между кадрами
 void hd_raw_cmd(uint8_t cmd, int data);      // (debug: lcdcmd) a command, one byte of data or none (−1) — between frames
+#ifdef HALO_PANEL_IDLE
+void hd_set_idle(bool on);                   // Idle on / off (0x39 / 0x38) — between frames
+bool hd_idle();                              // the panel in Idle now (its passes 66 ms apart)
+#endif
 #ifdef HALO_BOARD_AMOLED206
 void hd_raw_cmdn(uint8_t cmd, uint32_t data, int n);  // (debug: lcdcmd, pbench) 0…4 bytes of data, the first in the lowest
 void hf_panel_cmd(uint8_t cmd, uint32_t data, int n);  // the same queued for the frame loop: sent between frames
 uint8_t hd_brightness();                               // the brightness the engine set last
 void hf_bench_hold(bool on);                           // pbench: frames held (only the queued commands each TE)
-void hd_set_idle(bool on);                             // Idle on / off (0x39 / 0x38) — between frames
 bool ht_usb_now();                                     // USB power now, the power chip read anew (halo_touch.cpp)
 bool ht_usb_quick();                                   // the same in one read when nothing changed (asleep: the looks)
 void hp_usb_kick();                                    // as if unplugged a moment: the computer sees the board anew
@@ -246,7 +249,6 @@ void hp_drain_cmd(const char *a);                      // (debug) drain: the cur
 void halo_audio_keep(bool keep);                       // the audio bus kept up when idle (as before 1 Dec 2026)
 void halo_audio_park();                                // the audio bus off now (when nothing plays)
 int halo_audio_state();                                // 0 — never started, 1 — on, 2 — off (halo_audio.cpp)
-bool hd_idle();                                        // the panel in Idle now (its passes 66 ms apart)
 #endif
 void hp_cpu_pd(bool off);                    // the CPU's power off in light sleep (halo_power.cpp; the command sleepcpu)
 int hd_buffers();

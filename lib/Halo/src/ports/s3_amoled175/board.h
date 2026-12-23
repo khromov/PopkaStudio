@@ -145,6 +145,10 @@
 // matched the frame). From the row's first column it shows nowhere (in the 16 hidden columns before the screen, it
 // seems): every redraw's window starts there (halo_frame.cpp), one per band, to the end of what changed
 #define HALO_WINDOW_X0 1
+#ifndef __EMSCRIPTEN__
+// (no HALO_PANEL_IDLE here: the CO5300's 15 Hz in Always On saves 13 mW more, but it flickers — seen on two of these boards)
+#define HALO_CPU_PACE 1    // the CPU's clock by need (halo_frame.cpp cpu_pace): −45 mW on a still screen
+#endif
 #endif
 #if defined(HALO_BOARD_LCD183) && !defined(__EMSCRIPTEN__)
 // The LCD 1.83: no TE line from its panel (an ST7789 on plain SPI: halo_display_st7789.cpp) — the frames' step is a

@@ -234,7 +234,13 @@ static bool ms_wav_probe(File &f, MsFile &m, MuTrack &t) {
 static bool ms_scan() {
 #ifdef HALO_SD_MMC
   SD_MMC.setPins(HALO_SD_CLK, HALO_SD_CMD, HALO_SD_D0);
-  if (!SD_MMC.begin("/sd", true, false, SDMMC_FREQ_DEFAULT, 2)) return LOG("sd: no card\n"), false;
+  if (!SD_MMC.begin("/sd", true, false, SDMMC_FREQ_DEFAULT, 2)) {
+#ifdef HALO_BOARD_AMOLED18  // (its pins let go: one left low drew ~1.5 mW through its pull-up, asleep too)
+    SD_MMC.end();
+    for (int p : {HALO_SD_CLK, HALO_SD_CMD, HALO_SD_D0}) gpio_reset_pin((gpio_num_t)p);
+#endif
+    return LOG("sd: no card\n"), false;
+  }
 #else
   ms_spi = new SPIClass(HSPI);  // SPI3: SPI2 is the display's
   ms_spi->begin(HALO_SD_SCK, HALO_SD_MISO, HALO_SD_MOSI, HALO_SD_CS);

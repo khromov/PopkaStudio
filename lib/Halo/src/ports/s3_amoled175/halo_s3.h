@@ -183,8 +183,8 @@
 
 // The audio bus and both codecs off when idle (halo_audio.cpp: the 2.06's, 1 Dec 2026): on a board that lives on its
 // battery. The 1.43C too — its codecs' LDO is always on, so only their own power-down saves anything. The LCD 1.83 too —
-// the 2.06's two codecs, a battery
-#if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED143C) || defined(HALO_BOARD_LCD183)
+// the 2.06's two codecs, a battery. The 1.8 too: its ES8311 left on after a sound cost ~54 mW, asleep as well
+#if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED143C) || defined(HALO_BOARD_LCD183) || defined(HALO_BOARD_AMOLED18)
 #define HALO_AUDIO_PARK 1
 #endif
 // The 1.75 G can park it too, but only a firmware that asks — halo_audio_keep(false): the GPS map with the phone link
@@ -267,6 +267,9 @@ bool ht_palm_wake();
 
 // ---------- Сон и кнопки (halo_power.cpp, halo_frame.cpp) ----------
 void hp_frame_end();  // движок, когда кадр уже на экране: уснуть, если просили; «притворяясь» — ждать пробуждения
+#ifdef HALO_CPU_PACE
+bool hp_held();           // someone holds the board up (halo_stay_awake): sound, the microphone, the radio, Wi-Fi, the phone
+#endif
 void hf_swallow_boot();   // нажатие BOOT, которое разбудило: не нажатие (halo_frame.cpp)
 #ifdef HALO_IMU_POLLED
 void hp_motion_poll();    // the 1.8: has the motion sensor seen motion since the last look (its flag, over I2C)
@@ -276,6 +279,9 @@ void hp_motion_poll();    // the 1.8: has the motion sensor seen motion since th
 void halo_audio_keep(bool keep);  // the audio bus kept up when idle
 void halo_audio_park();           // the audio bus off now (when nothing plays)
 int halo_audio_state();           // 0 — never started, 1 — on, 2 — off (halo_audio.cpp)
+#endif
+#ifdef HALO_BOARD_AMOLED18
+void ha_codec_down();  // at the start: the ES8311 off till a sound (it keeps its state through a restart)
 #endif
 #ifdef HALO_BATTERY_ADC
 bool ht_usb_now();  // the battery and the charger's pin read anew: on USB now (halo_touch.cpp; halo_power.cpp asks on waking)

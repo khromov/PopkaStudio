@@ -347,7 +347,7 @@ void hd_wait_idle() {
   last_x = -1;  // первая пачка следующего кадра — всегда с командами окна
 }
 
-#ifdef HALO_BOARD_AMOLED206
+#if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED18)
 static void panel_regs();
 static volatile uint8_t hd_level = 0xFF;  // the brightness the engine set last (pbench puts it back after its own)
 uint8_t hd_brightness() {
@@ -356,7 +356,7 @@ uint8_t hd_brightness() {
 #endif
 void hd_set_brightness(uint8_t level) {  // шина свободна (между кадрами)
   own_cmd(0x51, level, 1);
-#ifdef HALO_BOARD_AMOLED206
+#if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED18)
   hd_level = level;
 #endif
 }
@@ -371,6 +371,7 @@ void hd_raw_cmdn(uint8_t cmd, uint32_t data, int n) {  // (debug: lcdcmd, pbench
 }
 #endif
 
+#if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED18)
 #ifdef HALO_BOARD_AMOLED206
 // Idle (0x39): the panel's own scan 60 → 15 Hz, its colours as set in its OTP (all of them: the eye sees no change) —
 // the panel's current ~2.5 → ~2.0 mA (pbench, 30 Nov 2026); 0x38 — back to 60
@@ -382,6 +383,7 @@ void hd_set_idle(bool on) {
 bool hd_idle() {
   return hd_idle_on;
 }
+#endif
 // After Sleep Out the panel has its defaults again ("CO5300 loads all default values … during this 5 msec": the datasheet;
 // seen 30 Nov 2026 — its TE stayed off, the frames ran on the wait's timeouts at 16 fps): what the start set, once more
 static void panel_regs() {
@@ -389,7 +391,9 @@ static void panel_regs() {
   own_cmd(0x63, 0xFF, 1), own_cmd(0x36, 0x00, 1), own_cmd(0x20, 0, 0), own_cmd(0x58, 0x00, 1);
   own_cmd(0x35, 0x00, 1);  // TE
   if (hd_level != 0xFF) own_cmd(0x51, hd_level, 1);
+#ifdef HALO_BOARD_AMOLED206
   if (hd_idle_on) own_cmd(0x39, 0, 0);
+#endif
 }
 // Dark: Sleep In — the panel's DC/DC, oscillator and scan stop (0x28 alone left it ~2.5 mA: pbench, 30 Nov 2026); its
 // memory keeps the picture. Back: Sleep Out no sooner than 120 ms after Sleep In, 5 ms before the next command (the

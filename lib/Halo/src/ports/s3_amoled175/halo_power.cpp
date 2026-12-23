@@ -328,6 +328,12 @@ void halo_wake() {
   wake_req = true;
 }
 
+#ifdef HALO_CPU_PACE
+bool hp_held() {
+  return holds > 0;
+}
+#endif
+
 bool halo_asleep() {
   return asleep;
 }

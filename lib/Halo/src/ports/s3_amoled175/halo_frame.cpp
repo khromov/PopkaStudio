@@ -477,6 +477,24 @@ static void bench_cols(int W);
 static volatile int bench_cols_req;
 #endif
 
+#ifdef HALO_CPU_PACE
+// The CPU's clock by need (23 Dec 2026, the 1.8): 80 MHz on a still screen, 160 while something moves, 240 for 2 s once a
+// frame comes near its time. 240 as ever while someone holds the board up (sound, the radio, Wi-Fi, the phone: hp_held)
+// and while something is measured. The buses and timers don't notice: APB is 80 MHz at all three
+static uint32_t cpu_mhz = 240;
+static int64_t cpu_fast_till;  // (µs)
+static void cpu_set(uint32_t mhz) {
+  if (mhz != cpu_mhz && setCpuFrequencyMhz(mhz)) cpu_mhz = mhz;
+}
+static void cpu_fast() {
+  cpu_fast_till = esp_timer_get_time() + 2000000, cpu_set(240);
+}
+static void cpu_pace(bool moving, bool measured) {
+  if (measured || hp_held() || esp_timer_get_time() < cpu_fast_till) cpu_set(240);
+  else cpu_set(moving ? 160 : 80);
+}
+#endif
+
 static void frame_task(void *) {
   wait_task = xTaskGetCurrentTaskHandle();
   const esp_timer_create_args_t wa = {wait_wake, nullptr, ESP_TIMER_TASK, "halo_wait", false};
@@ -504,6 +522,8 @@ static void frame_task(void *) {
     // (Idle: the panel's passes 66 ms apart; Sleep In: none. Waking — 60 Hz or the panel on asked for: no wait for them,
     // the way out's first frame at once — else it waited up to 66 ms, the longest gap of the way out)
     hd_wait_te(plan_te, idle_req == 0 || power_req == 1 ? 0 : hd_idle() ? 90 : 50);
+#elif defined(HALO_BOARD_AMOLED18)
+    hd_wait_te(plan_te, power_req == 1 ? 0 : 50);  // (in Sleep In no pass comes: waking, no wait for one)
 #else
     hd_wait_te(plan_te, 50);
 #endif
@@ -514,6 +534,8 @@ static void frame_task(void *) {
     if (bright_req >= 0) hd_set_brightness(bright_req), bright_req = -1;
 #ifdef HALO_BOARD_AMOLED206
     if (idle_req >= 0) hd_set_idle(idle_req), idle_req = -1;
+#endif
+#if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED18)
     if (power_req >= 0) {  // (back from Sleep In: the whole picture again, in case its memory lost a frame meanwhile)
       hd_set_power(power_req);
       if (power_req) halo_damage_all();
@@ -541,6 +563,11 @@ static void frame_task(void *) {
     for (int b = 0; b < HALO_BANDS; b++) dmg[b].n = 0;
     portEXIT_CRITICAL(&dmg_mux);
     for (auto &d : fd) halo_spans_sort(d);
+#ifdef HALO_CPU_PACE
+    bool moving = still < 15 || halo_finger.down;
+    for (auto &d : fd) moving |= d.n > 0;
+    cpu_pace(moving, hp_on || halo_trace_on || shot_req || rec_left > 0 || bench_ring_req);
+#endif
 
     const uint32_t t0 = trace_now();
     int bands = 0, px = 0;
@@ -730,6 +757,9 @@ static void frame_task(void *) {
       // поздно
       last_show = te + chase;
       stats.late += last_show != plan_show;
+#ifdef HALO_CPU_PACE
+      if (frame_us > (chase ? 16500 : 13500) || missed || last_show != plan_show) cpu_fast();
+#endif
       // Вслед за проходом — до конца движения; обратно впереди — только после полсекунды лёгких кадров подряд
       roomy = light ? roomy + 1 : 0;
       sticky = chase && roomy < 30;

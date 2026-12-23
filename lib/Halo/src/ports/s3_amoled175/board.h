@@ -146,7 +146,9 @@
 // seems): every redraw's window starts there (halo_frame.cpp), one per band, to the end of what changed
 #define HALO_WINDOW_X0 1
 #ifndef __EMSCRIPTEN__
-// (no HALO_PANEL_IDLE here: the CO5300's 15 Hz in Always On saves 13 mW more, but it flickers — seen on two of these boards)
+#define HALO_PANEL_IDLE 1  // as the 2.06's: 15 Hz in Always On, Sleep In when dark (23 Dec 2026, a USB meter: −13 mW each)
+#define HALO_PANEL_IDLE_FROM 38  // … 15 Hz only from this brightness (of 255: 15 %) — dimmer it flickers to the eye, on
+                                 // two boards; so the 1.8's "Normal" in Always On is 38 (its passport's "aod_bright")
 #define HALO_CPU_PACE 1    // the CPU's clock by need (halo_frame.cpp cpu_pace): −45 mW on a still screen
 #endif
 #endif

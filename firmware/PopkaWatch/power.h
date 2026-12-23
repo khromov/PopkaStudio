@@ -512,7 +512,12 @@ static void power_tick(float dt) {
   // Always On: the panel's own scan 60 → 15 Hz (Idle) — its current ~2.5 → ~2.0 mA, the picture the same (pbench, 30 Nov
   // 2026: boards/amoled206/hardware.md); 60 again the moment the watch wakes — sent before the way out's first frame
   static bool pw_idle_sent;
+#ifdef HALO_PANEL_IDLE_FROM  // (a panel that flickers at 15 Hz when dim: 60 there)
+  const bool idle = pw_mode == PW_AOD && pw_aod_level >= HALO_PANEL_IDLE_FROM;
+  if (idle != pw_idle_sent) pw_idle_sent = idle, halo_display_idle(idle);
+#else
   if ((pw_mode == PW_AOD) != pw_idle_sent) pw_idle_sent = pw_mode == PW_AOD, halo_display_idle(pw_idle_sent);
+#endif
 #endif
   const int level = pw_level(pw_awake_level);
   if (level != pw_sent) halo_brightness(level), pw_sent = level;

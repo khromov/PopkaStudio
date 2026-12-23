@@ -2280,9 +2280,9 @@ const AFTER = [[5, '5 s'], [10, '10 s'], [15, '15 s'], [30, '30 s'], [60, '1 m']
 // Always On's brightness (the panel's 0x51, of 255): four steps and your own. Measured on the 2.06 (30 Nov 2026, pbench:
 // boards/amoled206/hardware.md) — the panel ~2.1 mA in Always On, each 10 % ~0.2 mA more on a Dot flow face (7 % of a
 // white screen's light; a whole white screen ~2.7 mA): a choice for the eye more than for the battery
-const AOD_BRIGHT = [[13, 'Dim'], [24, 'Normal'], [51, 'Bright'], [89, 'Max']];
+const aodBright = () => [[13, 'Dim'], [BOARD.aod_bright ?? 24, 'Normal'], [51, 'Bright'], [89, 'Max']];  // (Normal — the board's own)
 let aodOwn = false;  // Custom picked: its slider shown, even at one of the steps' values
-const aodStep = (v) => AOD_BRIGHT.some(([b]) => b === v);
+const aodStep = (v) => aodBright().some(([b]) => b === v);
 // Lying still this long — Always On goes dark, moved — Always On again (power.h FN_AOD_STILL; the passport's "still":
 // a board whose motion sensor can only note motion while it sleeps — the 2.06; 30 Nov 2026). Not with Steps (its
 // pedometer takes the sensor): studio.py writes 0 then
@@ -2430,7 +2430,7 @@ function fnProps(id) {
     parts.push(h('div', { class: 'group' + (f.on ? '' : ' dim-off') },
       segmented('After', f.idle, AFTER, (v) => set({ idle: v })),
       ((el) => (el.querySelector('.seg').classList.add('grid3'), el))(  // (its buttons in rows: five don't fit one)
-        segmented('Brightness', () => (aodOwn || !aodStep(fnOf(id).bright) ? 'own' : fnOf(id).bright), [...AOD_BRIGHT, ['own', 'Custom']],
+        segmented('Brightness', () => (aodOwn || !aodStep(fnOf(id).bright) ? 'own' : fnOf(id).bright), [...aodBright(), ['own', 'Custom']],
           (v) => { aodOwn = v === 'own'; if (aodOwn) emit('structure'); else set({ bright: v }); })),
       aodOwn || !aodStep(f.bright) ? slider('Custom', () => Math.round(fnOf(id).bright * 100 / 255),
         (v, key) => { aodOwn = true; setFn(id, { bright: Math.max(1, Math.round(v * 255 / 100)) }, { key }); }, { min: 2, max: 50, unit: '%', key: 'aod-bright' }) : null,

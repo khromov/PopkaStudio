@@ -30,6 +30,7 @@
 #include <esp_task_wdt.h>
 #include <freertos/task.h>
 #if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+#include <esp_timer.h>
 #include <hal/usb_serial_jtag_ll.h>
 #endif
 
@@ -276,6 +277,44 @@ static void take_early() {
 #endif
 }
 
+// Whether the computer has the port open. It asks the board for data all the time then (IN tokens), and the core 4.0 takes
+// an interrupt for every one of them, only to note when the last came: 25-30 % of a core, frames a third longer for as long
+// as the studio's Live or a serial monitor is there (arduino-esp32 #13141; measured on the 1.8 and the 1.43C, 23 Dec 2026).
+// The chip keeps the same word in a status bit without any interrupt. So the interrupt is off, and every 10 ms, if the bit
+// says somebody asked, it is let through once: the core notes the time (it wants one not older than 20 ms) and knows the
+// port is open as before. Nobody there — the bit is clear, nothing happens
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+#define HC_TOKEN_US 10000
+static void in_tokens(void *) {
+  const uint32_t token = USB_SERIAL_JTAG_INTR_TOKEN_REC_IN_EP1;
+  static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+  static uint8_t n;
+  if (!(usb_serial_jtag_ll_get_intr_ena_status() & token)) {  // (on already — put back by the core at the same moment: only off)
+    if (!(usb_serial_jtag_ll_get_intraw_mask() & token)) return;
+    portENTER_CRITICAL(&mux);
+    usb_serial_jtag_ll_ena_intr_mask(token);
+    portEXIT_CRITICAL(&mux);
+    for (int i = 0; i < 100 && (usb_serial_jtag_ll_get_intraw_mask() & token); i++) {  // (taken: the core clears the bit)
+    }
+  }
+  // The core changes the same register under a lock of its own, from either core: once in a very long while one of the two
+  // changes is lost. Ours — the next time; its "there is something to send" — said again here, 4 times a second
+  portENTER_CRITICAL(&mux);
+  usb_serial_jtag_ll_disable_intr_mask(token);
+  if (++n % 25 == 0) usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_IN_EMPTY);
+  portEXIT_CRITICAL(&mux);
+}
+#endif
+static void quiet_tokens() {
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  static esp_timer_handle_t timer;
+  if (timer) return;
+  esp_timer_create_args_t a = {};
+  a.callback = in_tokens, a.name = "usb_tokens", a.skip_unhandled_events = true;  // (after a sleep — once, not for all it missed)
+  if (esp_timer_create(&a, &timer) == ESP_OK) esp_timer_start_periodic(timer, HC_TOKEN_US);  // (no timer — as the core has it)
+#endif
+}
+
 void hc_loop() {
   static char line[192];  // (PopkaStudio's live: a layer's numbers in one line)
   static size_t len, early_at;
@@ -300,6 +339,7 @@ void hc_begin(const char *name) {
 #endif
   Serial.begin(115200);
   take_early();
+  quiet_tokens();
   serial_wait(false);
   delay(300);
   LOG("%s start\n", name);

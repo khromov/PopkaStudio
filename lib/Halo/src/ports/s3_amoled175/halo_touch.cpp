@@ -690,11 +690,14 @@ void ht_kick() {  // read a report now (its interrupt may have been missed: halo
 
 i2c_master_dev_t *ht_i2c_device(uint8_t addr);
 i2c_master_dev_t *ht_i2c_device(uint8_t addr) {
-  if (!bus || i2c_master_probe(bus, addr, 50) != ESP_OK) return nullptr;
+  if (!bus) return nullptr;
   i2c_device_config_t dc = {};
   dc.dev_addr_length = I2C_ADDR_BIT_LEN_7, dc.device_address = addr, dc.scl_speed_hz = 400000;
   i2c_master_dev_handle_t h = nullptr;
-  return i2c_master_bus_add_device(bus, &dc, &h) == ESP_OK ? h : nullptr;
+  ht_bus_lock();
+  if (i2c_master_probe(bus, addr, 50) != ESP_OK || i2c_master_bus_add_device(bus, &dc, &h) != ESP_OK) h = nullptr;
+  ht_bus_unlock();
+  return h;
 }
 
 #if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED143C) || defined(HALO_BOARD_LCD183)
@@ -1152,7 +1155,6 @@ bool ht_begin() {
 #endif
 #ifdef HALO_BOARD_AMOLED18
     pmu_rails(true);  // (only DCDC1 and ALDO1 feed anything)
-    ha_codec_down();
 #endif
 #ifdef HALO_BOARD_LCD183
     ht_mic_chip_down(true);  // (the 2.06's ES7210: its reset leaves all four channels powered — down till used)

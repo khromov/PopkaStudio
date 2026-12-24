@@ -34,6 +34,7 @@ static int mu_n, mu_rate = 22050, mu_block = 256, mu_spb = 505;
 #ifndef __EMSCRIPTEN__
 static const esp_partition_t *mu_part;
 static esp_partition_mmap_handle_t mu_map;
+static const uint8_t *mu_all;       // all the tracks mapped at the start, if the cache reaches them (music_begin)
 #endif
 static volatile int mu_cmd = -1;    // start this track (from its beginning)
 static volatile bool mu_play;       // playing; false — silence, the position stays
@@ -100,6 +101,13 @@ static void music_begin() {
     mu_tracks[i].title[56] = mu_tracks[i].artist[56] = 0;
   }
   free(head);
+  // All of them mapped once, here: the audio task then never calls the flash — on the 2.06 its stack is in PSRAM, and a
+  // flash call from there restarts the watch (24 Dec 2026). Past 16 MB the cache doesn't reach (the 7″): as before
+  uint32_t end = 0;
+  for (int i = 0; i < mu_n; i++) end = max(end, mu_tracks[i].off + mu_tracks[i].bytes);
+  const void *p = nullptr;
+  if (end && mu_part->address + end <= 0x1000000 && esp_partition_mmap(mu_part, 0, end, ESP_PARTITION_MMAP_DATA, &p, &mu_map) == ESP_OK)
+    mu_all = (const uint8_t *)p;
 }
 
 static const int16_t IMA_STEP[89] = {
@@ -132,6 +140,7 @@ static void mu_decode(const uint8_t *b) {
 
 #ifdef HALO_ROUND
 static bool mu_open(int t) {  // map the track into memory
+  if (mu_all) return mu_data = mu_all + mu_tracks[t].off, true;
   if (mu_data) esp_partition_munmap(mu_map), mu_data = nullptr;
   const void *p = nullptr;
   if (esp_partition_mmap(mu_part, mu_tracks[t].off, mu_tracks[t].bytes, ESP_PARTITION_MMAP_DATA, &p, &mu_map) != ESP_OK)
@@ -140,20 +149,21 @@ static bool mu_open(int t) {  // map the track into memory
   return true;
 }
 #else
-// This board's music partition lies above 16 MB of flash, where the cache can't reach (24-bit mapping), so a track is
+// A music partition above 16 MB of flash (the 7″'s), where the cache can't reach (24-bit mapping): a track is
 // read in pieces of 16 blocks (0.37 s of sound) instead of being mapped. mu_data is the piece; a track's blocks stay in it
 // until the next piece is needed.
 #define MU_PIECE 16
 static uint32_t mu_piece_at = UINT32_MAX;
 
 static bool mu_open(int t) {
-  (void)t;
+  if (mu_all) return mu_data = mu_all + mu_tracks[t].off, true;
   if (!mu_data) mu_data = (const uint8_t *)heap_caps_malloc(MU_PIECE * mu_block, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   mu_piece_at = UINT32_MAX;
   return mu_data != nullptr;
 }
 
 static const uint8_t *mu_block_at(const MuTrack &t, uint32_t b) {
+  if (mu_all) return mu_data + b * mu_block;
   const uint32_t first = b - b % MU_PIECE;
   if (first != mu_piece_at) {
     if (esp_partition_read(mu_part, t.off + first * mu_block, (void *)mu_data, MU_PIECE * mu_block) != ESP_OK) return nullptr;

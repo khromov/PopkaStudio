@@ -41,11 +41,13 @@ static volatile bool vol_dirty;
 // Микрофон: кольцо пишет задача звука (ring_head), читает halo_mic_read (ring_tail)
 static volatile bool rx_ready;  // канал приёма инициализирован (DMA выделен)
 static volatile bool mic_want;  // halo_mic_begin / halo_mic_end
+static bool rx_on;              // the receiving channel runs (parked boards: till bus_park — MCLK comes from its divider)
 static bool mic_run;            // задача звука: приём включён (включает и выключает только она — она же читает)
 static int16_t *ring;
 static volatile uint32_t ring_head;
 static uint32_t ring_tail, mic_lost;
 static volatile float mic_level = -90, mic_level1 = -90, mic_level2 = -90;  // оба вместе, MIC1, MIC2
+static void mic_codec_off();
 #ifdef HALO_AUDIO_PARK
 // The bus off when idle (1 Dec 2026, the 2.06's night: the agent's microphone used once at 02:29 — the codec stayed
 // powered and the I2S pair with its DMA stayed taken till a restart: ES8311 ~8 mA by its datasheet, and ~15 KB of
@@ -64,7 +66,6 @@ static volatile bool park_keep, park_now;  // keep the bus up; park at once (whe
 #endif
 static void bus_park();
 static bool audio_start(HaloAudioFill fill, int sample_rate, bool with_rx);
-static void mic_codec_off();
 static void bus_mx_make() {  // (the first user makes it: the speaker's task or the microphone's)
   static portMUX_TYPE m = portMUX_INITIALIZER_UNLOCKED;
   if (bus_mx) return;
@@ -91,26 +92,36 @@ static void audio_power() {
 }
 #endif
 
+// (the I2C bus is the touch task's too: every exchange under its lock — without it a codec's power-down was lost now and
+// then)
 static void es_w(uint8_t r, uint8_t v) {
   const uint8_t b[2] = {r, v};
+  ht_bus_lock();
   i2c_master_transmit(es, b, 2, 20);
+  ht_bus_unlock();
 }
 
 static uint8_t es_r(uint8_t r) {
   uint8_t v = 0;
+  ht_bus_lock();
   i2c_master_transmit_receive(es, &r, 1, &v, 1, 20);
+  ht_bus_unlock();
   return v;
 }
 
 #ifndef HALO_MIC_ES8311  // (the ES7210's)
 static void adc_w(uint8_t r, uint8_t v) {
   const uint8_t b[2] = {r, v};
+  ht_bus_lock();
   i2c_master_transmit(adc, b, 2, 20);
+  ht_bus_unlock();
 }
 
 static uint8_t adc_r(uint8_t r) {
   uint8_t v = 0;
+  ht_bus_lock();
   i2c_master_transmit_receive(adc, &r, 1, &v, 1, 20);
+  ht_bus_unlock();
   return v;
 }
 #endif
@@ -158,11 +169,12 @@ static void mic_pull() {
   }
 }
 
-#ifdef HALO_BOARD_AMOLED18
-// Sound holds the board up, from its first sample till the bus goes off (~2 s after the last: a pause between two tracks
-// is not its end). Without it the music stopped as soon as Always On really slept — on battery, 15 s after a touch
-static bool play_held;
-#endif
+// Sound holds the board up, from its first sample till ~2 s after its last (a pause between two tracks is not its end).
+// Without it the music stopped as soon as Always On really slept — on battery, 15 s after a touch
+static void play_hold(bool on) {  // (the audio task only)
+  static bool held;
+  if (on != held) held = on, halo_stay_awake(on);
+}
 #ifdef HALO_AUDIO_PARK
 static void audio_task(void *) {
   static int16_t mono[FRAMES], st[FRAMES * 2];
@@ -193,13 +205,16 @@ static void audio_task(void *) {
     if (vol_dirty) vol_dirty = false, es_w(0x32, vol_reg(volume));
     if (rx_ready && mic_want != mic_run) {
       mic_run = mic_want;
-      if (mic_run) mic_half = false, i2s_channel_enable(rx);  // (the first sample — the left slot)
-      else i2s_channel_disable(rx);
+      if (mic_run) {
+        mic_half = false;
+        if (!rx_on) rx_on = true, i2s_channel_enable(rx);  // (the first sample — the left slot)
+      }  // (off — in bus_park only: with it goes MCLK, and a codec without its clock does not go down)
     }
     if (mic_run) mic_pull();
     if (n < 0) n = fill_cb ? fill_cb(mono, FRAMES) : 0;
     if (n <= 0) {
       if (silent < (1 << 30)) silent += FRAMES;
+      if (silent > rate * 2) play_hold(false);
       if (pa && silent > rate * 15 / 100) gpio_set_level((gpio_num_t)HALO_PIN_PA, 0), pa = false;
       if (!pa) {  // тихо: DMA сам шлёт нули (auto_clear), задаче — спать; ~2 s of it, no microphone — the bus off
         if (!mic_want && !mic_run && !park_keep && (park_now || silent > rate * 2)) bus_park();
@@ -208,11 +223,8 @@ static void audio_task(void *) {
         continue;
       }
     } else {
-      silent = 0;
+      silent = 0, play_hold(true);
       if (!pa) gpio_set_level((gpio_num_t)HALO_PIN_PA, 1), pa = true;
-#ifdef HALO_BOARD_AMOLED18
-      if (!play_held) play_held = true, halo_stay_awake(true);
-#endif
     }
     for (int i = 0; i < FRAMES; i++) st[2 * i] = st[2 * i + 1] = i < n ? mono[i] : 0;
     size_t w = 0;
@@ -235,14 +247,15 @@ static void audio_task(void *) {
     if (mic_run) mic_pull();
     const int n = fill_cb ? fill_cb(mono, FRAMES) : 0;
     if (n <= 0) {
-      silent += FRAMES;
+      if (silent < (1 << 30)) silent += FRAMES;
+      if (silent > rate * 2) play_hold(false);
       if (pa && silent > rate * 15 / 100) gpio_set_level((gpio_num_t)HALO_PIN_PA, 0), pa = false;
       if (!pa) {  // тихо: DMA сам шлёт нули (auto_clear), задаче — спать
         vTaskDelay(pdMS_TO_TICKS(10));
         continue;
       }
     } else {
-      silent = 0;
+      silent = 0, play_hold(true);
       if (!pa) gpio_set_level((gpio_num_t)HALO_PIN_PA, 1), pa = true;
     }
     for (int i = 0; i < FRAMES; i++) st[2 * i] = st[2 * i + 1] = i < n ? mono[i] : 0;
@@ -278,10 +291,7 @@ static bool audio_start(HaloAudioFill fill, int sample_rate, bool with_rx) {
 #ifdef HALO_PIN_AUDIO_EN
   audio_power();
 #endif
-#ifdef HALO_AUDIO_PARK
-  if (!es)  // (the bus up again after a park: the handle is there)
-#endif
-  es = ht_i2c_device(0x18);
+  if (!es) es = ht_i2c_device(0x18);  // (there since the start, ha_codecs_down)
   if (!es) {
     LOG("audio: ES8311 NOT FOUND\n");
     return false;
@@ -365,8 +375,6 @@ static bool audio_start(HaloAudioFill fill, int sample_rate, bool with_rx) {
   return true;
 }
 
-#ifdef HALO_AUDIO_PARK
-// The bus off (the audio task, under bus_mx, silent, no microphone): the codecs down while MCLK still runs, then the pair
 static void codec_down() {
   static const uint8_t down[][2] = {{0x32, 0x00}, {0x17, 0x00}, {0x0E, 0xFF}, {0x12, 0x02}, {0x14, 0x00}, {0x0D, 0xFA},
                                     {0x15, 0x00}, {0x02, 0x10}, {0x00, 0x00}, {0x00, 0x1F}, {0x01, 0x30}, {0x01, 0x00},
@@ -374,29 +382,45 @@ static void codec_down() {
   for (const auto &d : down) es_w(d[0], d[1]);
 }
 
+static void pins_park() {  // the bus's pins held low
+  static const int out[] = {HALO_PIN_MCLK, HALO_PIN_BCLK, HALO_PIN_LRCK, HALO_PIN_DOUT};
+  for (int p : out) gpio_reset_pin((gpio_num_t)p), gpio_set_direction((gpio_num_t)p, GPIO_MODE_OUTPUT), gpio_set_level((gpio_num_t)p, 0);
+  gpio_reset_pin((gpio_num_t)HALO_PIN_DIN), gpio_set_pull_mode((gpio_num_t)HALO_PIN_DIN, GPIO_PULLDOWN_ONLY);
+}
+
+// At the start: the codecs off till a sound. They keep what they were doing through a restart — a battery never lets their
+// power go: a watch that restarted while it played kept its codec on, 50 mW asleep (24 Dec 2026)
+void ha_codecs_down() {
+#ifdef HALO_PIN_AUDIO_EN
+  audio_power();
+#endif
+  if (!es) es = ht_i2c_device(0x18);
+  if (!es) return;
+  gpio_set_direction((gpio_num_t)HALO_PIN_PA, GPIO_MODE_OUTPUT);
+  gpio_set_level((gpio_num_t)HALO_PIN_PA, 0);
+  codec_down();
+#ifndef HALO_MIC_ES8311
+  if (!adc) adc = ht_i2c_device(0x40);
+  if (adc) mic_codec_off();
+#endif
+  pins_park();
+}
+
+#ifdef HALO_AUDIO_PARK
+// The bus off (the audio task, under bus_mx, silent, no microphone): the codecs down while MCLK still runs, then the pair
 static void bus_park() {
   gpio_set_level((gpio_num_t)HALO_PIN_PA, 0);
   codec_down();
   if (adc) mic_codec_off();  // (off since halo_mic_end — again, a few bytes)
+  if (rx_on) rx_on = false, i2s_channel_disable(rx);
   i2s_channel_disable(tx);
   i2s_del_channel(tx), i2s_del_channel(rx);
-  tx = rx = nullptr, rx_ready = false, park_now = false;
-#ifdef HALO_BOARD_AMOLED18
-  if (play_held) play_held = false, halo_stay_awake(false);
-#endif
-  static const int out[] = {HALO_PIN_MCLK, HALO_PIN_BCLK, HALO_PIN_LRCK, HALO_PIN_DOUT};
-  for (int p : out) gpio_reset_pin((gpio_num_t)p), gpio_set_direction((gpio_num_t)p, GPIO_MODE_OUTPUT), gpio_set_level((gpio_num_t)p, 0);
-  gpio_reset_pin((gpio_num_t)HALO_PIN_DIN), gpio_set_pull_mode((gpio_num_t)HALO_PIN_DIN, GPIO_PULLDOWN_ONLY);
+  tx = rx = nullptr, rx_ready = false, mic_run = false, park_now = false;
+  play_hold(false);
+  pins_park();
   LOG("audio: off — idle (codecs powered down, I2S freed; internal %u KB free)\n",
       (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
 }
-
-#ifdef HALO_BOARD_AMOLED18
-void ha_codec_down() {
-  if (!es) es = ht_i2c_device(0x18);
-  if (es) codec_down();
-}
-#endif
 
 void halo_audio_keep(bool keep) {
   park_keep = keep;
@@ -470,6 +494,9 @@ static void mic_codec_on() {
 }
 
 static void mic_codec_off() {  // как es7210_stop
+  // Reset first: told to go down as its clock stops, the chip now and then stayed half on — its registers all "off", the
+  // board 25–30 mW up, asleep too, till a reset (the 2.06, 24 Dec 2026)
+  adc_w(0x00, 0xFF), adc_w(0x00, 0x32);
   for (int i = 0; i < 4; i++) adc_w(0x47 + i, 0xFF);
   adc_w(0x4B, 0xFF), adc_w(0x4C, 0xFF), adc_w(0x01, 0x7F), adc_w(0x06, 0x07);
 }

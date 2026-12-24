@@ -2328,6 +2328,7 @@ static void job_task(void *) {
     jb_busy = true;
     const uint32_t t0 = millis();
     int did = 0;
+    if (jb_state == 1 || st_st == 1 || pw_st == 1) halo_fast(200);  // (a picture being made while the screen may be still)
     if (st_st == 1) st_make();
     else if (pw_st == 1) pw_make();
     if (chk_req && jb_state != 1) {

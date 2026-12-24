@@ -6,8 +6,9 @@
 // Afterwards the chip follows the system clock: whenever that jumps — the computer's "time" after a Load, Wi-Fi's NTP —
 // the chip is written in the middle of the next second (STOP, the seven registers, STOP off: its divider starts the
 // second from there). The command rtc prints both.
-// The 1.8 asleep: its slow clock ran 0.55 % slow (23 Dec 2026: ~20 s an hour), the chip did not. So once it has slept
-// another 10 minutes the system clock is looked at by the chip, at a wake-up that comes anyway (hr_keep)
+// Asleep the slow clock runs slow (24 Dec 2026: the 1.8 by 0.6 %, the 2.06 by 0.9 % — 20 to 30 s an hour), the chip does not.
+// So once the board has slept another 2 minutes the system clock is looked at by the chip, at a wake-up that comes anyway
+// (hr_keep), and set right when it is a second off
 #include <sdkconfig.h>
 #if CONFIG_IDF_TARGET_ESP32S3 && (defined(HALO_BOARD_AMOLED175G) || defined(HALO_BOARD_AMOLED206) || \
                                   defined(HALO_BOARD_AMOLED18) || defined(HALO_BOARD_LCD183))
@@ -99,11 +100,10 @@ void hr_begin() {
   halo_command("rtc", [](const char *) { rtc_print(); });
 }
 
-#ifdef HALO_BOARD_AMOLED18
 static void hr_keep() {
   static uint64_t looked_us;  // asleep in all at the last look
   const uint64_t slept = halo_sleep_us();
-  if (write_due || slept - looked_us < 600000000ull) return;
+  if (write_due || slept - looked_us < 120000000ull) return;
   looked_us = slept;
   const time_t c = rtc_read();
   if (c < RTC_VALID) return;
@@ -114,13 +114,10 @@ static void hr_keep() {
   rebase();  // (not a jump for the chip to follow)
   LOG("rtc: the system clock was %+.1f s off after its sleep, set by the chip\n", off / 1e6);
 }
-#endif
 
 void hr_tick() {
   if (!rtc) return;
-#ifdef HALO_BOARD_AMOLED18
   hr_keep();
-#endif
   // Once a second: has the system clock jumped (> 0.5 s off the monotonic one since the last look)?
   if (millis() - tick_ms >= 1000) {
     tick_ms = millis();

@@ -480,19 +480,23 @@ static volatile int bench_cols_req;
 #endif
 
 #ifdef HALO_CPU_PACE
-// The CPU's clock by need (23 Dec 2026, the 1.8): 80 MHz on a still screen, 160 while something moves, 240 for 2 s once a
-// frame comes near its time. 240 as ever while someone holds the board up (sound, the radio, Wi-Fi, the phone: hp_held)
-// and while something is measured. The buses and timers don't notice: APB is 80 MHz at all three
+// The CPU's clock by need (23 Dec 2026): 80 MHz on a still screen, 160 while something moves, 240 for 2 s once a frame comes
+// near its time. 240 as ever while someone holds the board up (sound, the radio, Wi-Fi, the phone: hp_held), while the
+// sketch works in the background (halo_fast) and while something is measured. The buses and timers don't notice: APB is
+// 80 MHz at all three
 static uint32_t cpu_mhz = 240;
-static int64_t cpu_fast_till;  // (µs)
+static volatile uint32_t cpu_fast_at, cpu_fast_ms;
+void halo_fast(uint32_t ms) {  // (any task: the frame loop sets the clock)
+  cpu_fast_at = millis(), cpu_fast_ms = ms;
+}
 static void cpu_set(uint32_t mhz) {
   if (mhz != cpu_mhz && setCpuFrequencyMhz(mhz)) cpu_mhz = mhz;
 }
 static void cpu_fast() {
-  cpu_fast_till = esp_timer_get_time() + 2000000, cpu_set(240);
+  halo_fast(2000), cpu_set(240);
 }
 static void cpu_pace(bool moving, bool measured) {
-  if (measured || hp_held() || esp_timer_get_time() < cpu_fast_till) cpu_set(240);
+  if (measured || hp_held() || millis() - cpu_fast_at < cpu_fast_ms) cpu_set(240);
   else cpu_set(moving ? 160 : 80);
 }
 #endif
@@ -1074,7 +1078,7 @@ bool halo_begin(HaloUpdate update, HaloDraw draw, const HaloConfig &c) {
   if (hc_safe_mode()) return false;
   if (!hd_begin(cfg.bus_hz, cfg.buffers, cfg.brightness)) return hc_boot_done(), false;
   hc_stage(4);
-  if (cfg.touch) ht_begin();
+  if (cfg.touch) ht_begin(), ha_codecs_down();
 #ifdef HALO_RTC_PCF85063
   hr_begin();  // (the 1.75's clock chip: on the touch's I2C bus — after ht_begin)
 #endif

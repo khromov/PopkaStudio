@@ -330,7 +330,11 @@ void halo_wake() {
 
 #ifdef HALO_CPU_PACE
 bool hp_held() {
+#ifdef HALO_BOARD_LCD183  // (its lit screen holds the board too: that alone is no work)
+  return holds > hd_lit();
+#else
   return holds > 0;
+#endif
 }
 #endif
 

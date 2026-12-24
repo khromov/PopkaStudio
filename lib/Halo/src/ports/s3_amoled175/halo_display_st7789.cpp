@@ -141,6 +141,9 @@ void hd_wait_idle() {
 #define BL_MAX ((1 << BL_BITS) - 1)
 static uint8_t bl_level = 180;
 static bool lit = true;          // the screen on (hd_set_power) — the board held up meanwhile (halo_stay_awake)
+bool hd_lit() {
+  return lit;
+}
 static uint32_t slpin_ms;        // the panel sent to Sleep In at (0 — awake)
 static uint32_t slpout_ms;       // … and out of it at
 // The light's curve: a cube — this LCD's backlight shows a face even at 0.1 % (duty 1 of 1023, seen 16 Dec 2026), so

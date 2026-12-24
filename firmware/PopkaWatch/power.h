@@ -231,6 +231,9 @@ static void pw_wake(uint8_t w) {  // the screen where it was: back along the sam
   pw_still = false;
 #endif
   pw_mode = PW_ACTIVE, pw_amb.target = 0, pw_active_us = pw_woke_us = esp_timer_get_time();
+#if PW_STILL
+  pw_moved_us = pw_active_us;  // (woken by a button: it counts from now, not from the last motion — else dark at once)
+#endif
   wxb_lifted();
   wxb_woke(pw_woke_us, w != HALO_WAKE_MOTION && w != HALO_WAKE_TIMER);  // (the phone, if its visit is old; a tap or a button — even inside the wait after failures: wxble.h)
   halo_wake();  // woken by a button the chip reads or a command — lib/Halo would still take the next touch for a wake-up
@@ -459,7 +462,7 @@ static void power_tick(float dt) {
       } else {
         pw_refused(w, palm);
 #if PW_STILL
-        if (w && pw_still_s && !pw_locked && !pw_docked() && now - pw_moved_us >= pw_still_s * 1000000ll) {  // (the dock lies still: lit)
+        if (w && pw_still_s && !pw_locked && !pw_docked() && !pw_test_wakes && now - pw_moved_us >= pw_still_s * 1000000ll) {  // (the dock lies still: lit)
           pw_still_off(now);
           break;
         }

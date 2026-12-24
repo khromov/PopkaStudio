@@ -160,6 +160,11 @@ void halo_wake();
 bool halo_asleep();                // «притворяется» спящей (от USB): update идёт, но скетчу лучше ничего не менять
 void halo_sleep_on_usb(bool on);   // спать по-настоящему и от USB (проверки; по умолчанию нет)
 void halo_stay_awake(bool hold);   // не засыпать по-настоящему, пока держат (Wi-Fi, звук): счётчик, true/false парами
+#ifdef HALO_CPU_PACE
+void halo_fast(uint32_t ms);       // work in the background: the CPU at full speed for ms (a still screen slows it down)
+#else
+inline void halo_fast(uint32_t) {}
+#endif
 uint64_t halo_sleep_us();           // сколько плата спала по-настоящему с запуска, мкс (счётчик энергии; где сна нет — 0)
 // Датчик движения QMI8658 (I2C 0x6B): «пробуждение по движению» — сам следит за акселерометром и переключает INT1
 // (GPIO21) на каждом отсчёте выше порога (128 раз в секунду). Лежащая плата при 150 мг молчит, подъём — срабатывает.

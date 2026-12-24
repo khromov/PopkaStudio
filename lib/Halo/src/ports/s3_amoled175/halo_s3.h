@@ -219,6 +219,9 @@ uint32_t hd_te_period();
 uint32_t hd_te_rise();
 uint32_t hd_te_blank();                    // пауза TE: с её концом начинается проход по строкам
 void hd_set_brightness(uint8_t level);       // между кадрами (зовёт движок)
+#ifdef HALO_BOARD_LCD183
+bool hd_lit();                               // the screen on: it holds the board up itself (halo_stay_awake)
+#endif
 void hd_set_power(bool on);                  // панель видна / погашена — тоже между кадрами
 void hd_raw_cmd(uint8_t cmd, int data);      // (debug: lcdcmd) a command, one byte of data or none (−1) — between frames
 #ifdef HALO_PANEL_IDLE
@@ -282,9 +285,7 @@ void halo_audio_keep(bool keep);  // the audio bus kept up when idle
 void halo_audio_park();           // the audio bus off now (when nothing plays)
 int halo_audio_state();           // 0 — never started, 1 — on, 2 — off (halo_audio.cpp)
 #endif
-#ifdef HALO_BOARD_AMOLED18
-void ha_codec_down();  // at the start: the ES8311 off till a sound (it keeps its state through a restart)
-#endif
+void ha_codecs_down();  // at the start: the codecs off till a sound (they keep their state through a restart)
 #ifdef HALO_BATTERY_ADC
 bool ht_usb_now();  // the battery and the charger's pin read anew: on USB now (halo_touch.cpp; halo_power.cpp asks on waking)
 #endif

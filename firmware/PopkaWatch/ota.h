@@ -234,7 +234,8 @@ static void ota_task(void *) {
       const bool quiet = millis() - ota_heard_ms > OTA_STUDIO_QUIET, low = bat.percent >= 0 && bat.percent <= OTA_STUDIO_LOW;
       if (quiet || low) ota_studio = false, LOG("studio: off (%s)\n", low ? "the battery is low" : "no word from the studio");
     }
-    const bool want = ((ota_studio || plugged) && !ota_off) || ota_state != OTA_NONE || ota_wanted();
+    const bool net = hclk_ssid && *hclk_ssid;  // (no network given: nothing to listen on — nor a reason to stay up)
+    const bool want = (net && (ota_studio || plugged) && !ota_off) || ota_state != OTA_NONE || ota_wanted();
     if (!want) {
       if (held) {
         ota_live_drop(live, "SLEEP");  // (Wi-Fi goes off: the studio's Live waits for the watch to wake)

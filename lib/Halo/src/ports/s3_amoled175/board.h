@@ -99,6 +99,9 @@
 #define HALO_HOT IRAM_ATTR __attribute__((noinline))  // горячий код рисования — во внутренней памяти
 #define HALO_PX(c) __builtin_bswap16(c)            // a pixel in memory: the panel takes the high byte first
 #define HALO_CPU_MHZ 240
+#ifndef __EMSCRIPTEN__
+#define HALO_CPU_PACE 1  // … by need (halo_frame.cpp cpu_pace): −35 to −45 mW on a still screen (the 1.8, the 2.06)
+#endif
 #define HALO_TLS __thread
 #if defined(HALO_BOARD_AMOLED206) || defined(HALO_BOARD_AMOLED18) || defined(HALO_BOARD_LCD183)
 #define HALO_COMPACT 1  // a small rectangle: screens are laid out from HALO_W and HALO_H (the WT32's tall layouts) …
@@ -149,7 +152,6 @@
 #define HALO_PANEL_IDLE 1  // as the 2.06's: 15 Hz in Always On, Sleep In when dark (23 Dec 2026, a USB meter: −13 mW each)
 #define HALO_PANEL_IDLE_FROM 38  // … 15 Hz only from this brightness (of 255: 15 %) — dimmer it flickers to the eye, on
                                  // two boards; so the 1.8's "Normal" in Always On is 38 (its passport's "aod_bright")
-#define HALO_CPU_PACE 1    // the CPU's clock by need (halo_frame.cpp cpu_pace): −45 mW on a still screen
 #endif
 #endif
 #if defined(HALO_BOARD_LCD183) && !defined(__EMSCRIPTEN__)

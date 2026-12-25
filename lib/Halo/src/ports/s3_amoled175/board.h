@@ -79,6 +79,9 @@
 // pixels: there the band's first row of the pass is sent first). So a band written ahead of the pass must be all out
 // before the pass reaches it, not just begun (halo_frame.cpp fits_ahead)
 #define HALO_BAND_ROWS_BACK 1
+#define HALO_PANEL_IDLE 1         // as the 1.8's (the same panel chip): Sleep In when dark …
+#define HALO_PANEL_IDLE_FROM 256  // … but never 15 Hz in Always On: dark gray (the weather's pill) flickers at it, at 40 %
+                                  // brightness as well (25 Dec 2026, by eye)
 #endif
 #if defined(HALO_BOARD_AMOLED143C)
 // No power chip on the 1.43C: nothing measures USB's or the system's voltage, or a chip's temperature. The firmware's

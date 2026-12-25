@@ -29,6 +29,7 @@
   "compact": true,
   "watch": true,
   "fonts_k": 0.585,
+  "aod_bright": 51,
   "engine": "build/lcd183",
   "defines": [
     "HALO_BOARD_LCD183"

@@ -2361,7 +2361,11 @@ const AFTER = [[5, '5 s'], [10, '10 s'], [15, '15 s'], [30, '30 s'], [60, '1 m']
 // Always On's brightness (the panel's 0x51, of 255): four steps and your own. Measured on the 2.06 (30 Nov 2026, pbench:
 // boards/amoled206/hardware.md) — the panel ~2.1 mA in Always On, each 10 % ~0.2 mA more on a Dot flow face (7 % of a
 // white screen's light; a whole white screen ~2.7 mA): a choice for the eye more than for the battery
-const aodBright = () => [[13, 'Dim'], [BOARD.aod_bright ?? 24, 'Normal'], [51, 'Bright'], [89, 'Max']];  // (Normal — the board's own)
+// (Normal — the board's own: the LCD 1.83's is 51, its light follows a steep curve; Bright is then halfway to Max)
+const aodBright = () => {
+  const n = BOARD.aod_bright ?? 24;
+  return [[13, 'Dim'], [n, 'Normal'], [n < 51 ? 51 : Math.round((n + 89) / 2), 'Bright'], [89, 'Max']];
+};
 let aodOwn = false;  // Custom picked: its slider shown, even at one of the steps' values
 const aodStep = (v) => aodBright().some(([b]) => b === v);
 // Lying still this long — Always On goes dark, moved — Always On again (power.h FN_AOD_STILL; the passport's "still":

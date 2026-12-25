@@ -189,7 +189,7 @@ void setup() {
     if (t < 1735689600) return;
 #ifndef __EMSCRIPTEN__  // (the editor's page has the computer's clock already)
     const timeval tv = {(time_t)t, 0};
-    settimeofday(&tv, nullptr);
+    settimeofday(&tv, nullptr), halo_time_set();
 #endif
     LOG("time: set by the computer\n");
   });

@@ -114,7 +114,7 @@ static int pw_sent = -1;      // the brightness last sent to the panel
 static HaloView pw_view;      // the whole interface's view on the way to Always On
 static bool pw_locked;
 static int pw_lock_btn;       // the button that locked: 1 — BOOT, 2 — PWR (its long press unlocks)
-static uint32_t pw_lock_ms;   // locked then: a long press of that same press does not unlock
+static uint32_t pw_lock_ms;   // locked then (millis: halo_ms stands still asleep): a long press of that same press does not unlock
 static HaloSpring pw_lock;    // 0 — unlocked, 1 — locked: the lock at the top fades and grows in
 static uint32_t pw_shake_at;  // touched while locked then: the lock wiggles
 // Locked, a finger held on the glass (4 Dec 2026, the user's 2.06 in a case — its buttons out of reach): after
@@ -252,7 +252,7 @@ static void pw_refused(uint8_t w, bool palm) {
 }
 
 static void pw_lock_set(bool on, int btn) {
-  pw_locked = on, pw_lock_btn = btn, pw_lock.target = on, pw_lock_ms = halo_ms();
+  pw_locked = on, pw_lock_btn = btn, pw_lock.target = on, pw_lock_ms = millis();
   halo_touch_on(!on);
   LOG("%s\n", on ? "locked" : "unlocked");
 }
@@ -260,7 +260,7 @@ static void pw_lock_set(bool on, int btn) {
 // A button pressed (1 — BOOT, 2 — PWR; held — its long press) with what it does
 static void pw_button(int btn, int fn, bool held, int64_t now) {
   if (pw_locked) {  // only the long press of the button that locked (a new press, not the one that locked): back
-    if (held && btn == pw_lock_btn && halo_ms() - pw_lock_ms > HALO_BOOT_LONG_MS + 300) pw_lock_set(false, 0), pw_wake(0);
+    if (held && btn == pw_lock_btn && millis() - pw_lock_ms > HALO_BOOT_LONG_MS + 300) pw_lock_set(false, 0), pw_wake(0);
     else if (!held) pw_shake_at = halo_ms() | 1, pw_listen_us = now + PW_LISTEN_S * 1000000ll;
     return;
   }
@@ -379,7 +379,7 @@ static void power_tick(float dt) {
   // may be the long one that unlocks)
   static uint32_t pwr_woke_ms;
   uint8_t pwr = halo_pwr_event();
-  if (w == HALO_WAKE_PWR && !pwr && !pw_locked) pwr_woke_ms = halo_ms() | 1;
+  if (w == HALO_WAKE_PWR && !pwr && !pw_locked && pw_wake_btn) pwr_woke_ms = halo_ms() | 1;
   else if (pwr && pwr_woke_ms) pwr = halo_ms() - pwr_woke_ms < 4000 ? 0 : pwr, pwr_woke_ms = 0;
   if (halo_finger_blocked() && pw_locked) {
     pw_shake_at = halo_ms() | 1, pw_listen_us = now + PW_LISTEN_S * 1000000ll;

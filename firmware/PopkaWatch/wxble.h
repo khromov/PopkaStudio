@@ -386,7 +386,7 @@ static int wxb_take(int &cities) {
     const long d = (long)now - (long)time(nullptr);
     if (d >= 2 || d <= -2) {
       const timeval tv = {(time_t)now, 0};
-      settimeofday(&tv, nullptr);
+      settimeofday(&tv, nullptr), halo_time_set();
       LOG("wxble: the time from the phone (%+ld s)\n", d);
     }
   }

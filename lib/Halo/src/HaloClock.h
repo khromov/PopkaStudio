@@ -95,6 +95,7 @@ static inline bool halo_clock_valid() {
 }
 
 static void hclk_on_sync(struct timeval *) {
+  halo_time_set();
   hclk_synced = true;
 }
 

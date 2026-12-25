@@ -1323,10 +1323,10 @@ static uint8_t sleep_real() {
   static int64_t settle_look;  // (kept across sleeps: a minute's wake-up between the motion and its look lost it — 10 Dec)
 #endif
   for (;;) {
-#ifdef HALO_BOARD_AMOLED206
     // (someone took the board up since — the phone's visit from loop(): up for it, no wake-up for the sketch, as for USB;
     // the sleep goes on once the hold is let go — hp_frame_end. 9 Dec 2026: see rs_task)
     if (holds) return 0;
+#ifdef HALO_BOARD_AMOLED206
     if (sb_state == 2 && !sb_run()) return HALO_WAKE_BOOT;
     if (ds_state == 2) ds_go();
 #endif
@@ -1337,6 +1337,7 @@ static uint8_t sleep_real() {
     if (now - pwr_at >= PWR_LOOK_MS * 1000 - 20000) {
       pwr_at = now;
       if (ht_pwr_look()) return HALO_WAKE_PWR;
+      if (holds) return 0;  // (loop() ran meanwhile)
     }
     const uint32_t pms = PWR_LOOK_MS - (uint32_t)((now - pwr_at) / 1000);  // (till the next look)
     const bool plook = !ms || pms < ms;
@@ -1465,14 +1466,10 @@ void hp_frame_end() {
 #ifdef HALO_BOARD_AMOLED206
       vl_note(true);
       usb_rearm = true;
+#endif
       if (!w) LOG("sleep: %.1f s, %s — up for it (asleep for the screen)\n", (esp_timer_get_time() - asleep_at_us) / 1e6f,
                   holds ? "held up (a visit)" : "USB put in");
       else
-#endif
-#ifdef HALO_PIN_CHG
-      if (!w) LOG("sleep: %.1f s, the charger began — up for USB (asleep for the screen)\n", (esp_timer_get_time() - asleep_at_us) / 1e6f);
-      else
-#endif
       LOG("sleep: %.1f s, woke by %s%s%s\n", (esp_timer_get_time() - asleep_at_us) / 1e6f, wake_name(w),
           w != HALO_WAKE_TOUCH ? "" : wake_tp_low ? " (its pulse still on)" : " (its pulse already over)",
           sleep_palm_skips ? "; touches skipped before it — a palm lay" : "");

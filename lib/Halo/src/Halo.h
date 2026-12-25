@@ -51,6 +51,14 @@ bool halo_display_is_on();
 // sleeps on (deaf to motion 30 s after each) — a watch that only needs to know it moved (the port says if it can)
 void halo_motion_listen(bool on);
 #endif
+// The system clock was just set on purpose (NTP, the phone, the computer): the board's clock chip, if it has one, follows.
+// Without it a jump next to a sleep is taken for the slow clock's error, and the chip's older time put back
+#if !defined(__EMSCRIPTEN__) && (defined(HALO_BOARD_AMOLED175G) || defined(HALO_BOARD_AMOLED206) || \
+                                 defined(HALO_BOARD_AMOLED18) || defined(HALO_BOARD_LCD183))
+void halo_time_set();
+#else
+static inline void halo_time_set() {}
+#endif
 #ifdef HALO_PANEL_IDLE
 // The panel's own scan slower (Idle: 60 → 15 Hz, between frames; frames then wait for its passes 66 ms apart) — for a
 // still picture: Always On (the board's port says if it can: HALO_PANEL_IDLE)

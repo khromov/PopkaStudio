@@ -363,7 +363,7 @@ static bool audio_start(HaloAudioFill fill, int sample_rate, bool with_rx) {
   else if ((park_keep ? xTaskCreatePinnedToCore(audio_task, "halo_audio", 3072, nullptr, 5, &at, 0)
                       : xTaskCreatePinnedToCoreWithCaps(audio_task, "halo_audio", 3072, nullptr, 5, &at, 0, MALLOC_CAP_SPIRAM)) != pdPASS)
     at = nullptr, task_up = false, LOG("audio: no room for its task\n");
-#elif defined(HALO_BOARD_AMOLED18)
+#elif defined(HALO_AUDIO_PARK)
   static TaskHandle_t at;  // (made once, then parked and woken, as the 2.06's; bus_park runs in it: 3 KB left ~700 bytes)
   if (at) xTaskNotifyGive(at);
   else if (xTaskCreatePinnedToCore(audio_task, "halo_audio", 4096, nullptr, 5, &at, 0) != pdPASS)

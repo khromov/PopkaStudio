@@ -485,9 +485,10 @@ static volatile int bench_cols_req;
 // sketch works in the background (halo_fast) and while something is measured. The buses and timers don't notice: APB is
 // 80 MHz at all three
 static uint32_t cpu_mhz = 240;
-static volatile uint32_t cpu_fast_at, cpu_fast_ms;
+static volatile uint32_t cpu_fast_till;
 void halo_fast(uint32_t ms) {  // (any task: the frame loop sets the clock)
-  cpu_fast_at = millis(), cpu_fast_ms = ms;
+  const uint32_t till = millis() + ms;
+  if ((int32_t)(till - cpu_fast_till) > 0) cpu_fast_till = till;  // (never shorter than asked before)
 }
 static void cpu_set(uint32_t mhz) {
   if (mhz != cpu_mhz && setCpuFrequencyMhz(mhz)) cpu_mhz = mhz;
@@ -496,7 +497,7 @@ static void cpu_fast() {
   halo_fast(2000), cpu_set(240);
 }
 static void cpu_pace(bool moving, bool measured) {
-  if (measured || hp_held() || millis() - cpu_fast_at < cpu_fast_ms) cpu_set(240);
+  if (measured || hp_held() || (int32_t)(cpu_fast_till - millis()) > 0) cpu_set(240);
   else cpu_set(moving ? 160 : 80);
 }
 #endif

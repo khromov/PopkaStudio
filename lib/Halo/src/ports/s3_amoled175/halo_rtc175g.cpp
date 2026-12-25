@@ -21,7 +21,7 @@
 static HaloI2c rtc;
 static int64_t base_us;     // the system clock and the monotonic one, read together: a jump is a change between them
 static int64_t base_sys_us;
-static bool write_due;
+static volatile bool write_due;
 static uint32_t tick_ms;
 
 static uint8_t bcd(uint8_t v) { return (v >> 4) * 10 + (v & 15); }
@@ -100,6 +100,10 @@ void hr_begin() {
   halo_command("rtc", [](const char *) { rtc_print(); });
 }
 
+void halo_time_set() {  // (any task)
+  write_due = true;
+}
+
 static void hr_keep(bool jumped) {
   static uint64_t looked_us;  // asleep in all at the last look
   const uint64_t slept = halo_sleep_us();
@@ -122,7 +126,8 @@ void hr_tick() {
   if (millis() - tick_ms >= 1000) {
     tick_ms = millis();
     const int64_t now = esp_timer_get_time(), off = sys_us() - (base_sys_us + (now - base_us));
-    // (a sleep since the last look: the jump is the slow clock's, nobody set the time — the chip is right, not we. Until
+    // (a sleep since the last look: the jump is the slow clock's — who sets the time says so, halo_time_set — and the chip
+    // is right, not we. Until
     // 25 Dec 2026 it was written over then, half a second and more off each time)
     static uint64_t slept_was;
     const uint64_t slept = halo_sleep_us();

@@ -2097,7 +2097,6 @@ def clean_functions(project):
     """The project's Functions, checked; missing ones — FUNCTIONS."""
     raw = project.get("functions") if isinstance(project.get("functions"), dict) else {}
     out = json.loads(json.dumps(FUNCTIONS))
-    out["aod"]["bright"] = passport(project.get("board")).get("aod_bright", out["aod"]["bright"])  # (the board's own Normal)
     for key, f in out.items():
         got = raw.get(key) if isinstance(raw.get(key), dict) else {}
         f["on"] = bool(got.get("on", f["on"]))

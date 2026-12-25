@@ -1156,9 +1156,7 @@ function zoneShiftNow(name) {
   }
 }
 // A function's settings: the project's, the missing ones from FUNCTIONS
-// (Always On's brightness: the board's own Normal, if its passport has one — "aod_bright")
-export const fnOf = (id) => ({ ...FUNCTIONS[id], ...(id === 'aod' && BOARD.aod_bright ? { bright: BOARD.aod_bright } : {}),
-  ...(state.project.functions?.[id] || {}) });
+export const fnOf = (id) => ({ ...FUNCTIONS[id], ...(state.project.functions?.[id] || {}) });
 // Wi-Fi and Bluetooth: one at a time — the board's internal memory has room for one of them next to the panel's
 // buffers (Bluetooth keeps ~71 KB, Wi-Fi needs ~65 KB to start; 103 KB free): one on — the other off
 const ALONE = { wifi: 'bt', bt: 'wifi' };

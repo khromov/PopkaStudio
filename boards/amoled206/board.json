@@ -501,6 +501,7 @@
   "drawn": "rect",
   "compact": true,
   "watch": true,
+  "aod_bright": 38,
   "palm": true,
   "still": true,
   "dock": true,

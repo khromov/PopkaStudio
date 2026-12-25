@@ -40,10 +40,12 @@
                           // drawing, 27 Nov 2026 — the mockups' ~64 was a guess). What runs along the edge follows them
                           // (the rings, Pomodoro's frame, the shade's panel); the studio cuts the screen so (passport
                           // "corner")
+#define HALO_AOD_NORMAL 38  // "Normal" in Always On's settings on the watch (aodset.h): the passport's "aod_bright"
 #ifndef __EMSCRIPTEN__
 #define HALO_MOTION_LISTEN 1  // halo_motion_listen: motion only noted while asleep (power.h — Always On's "lying still")
 #define HALO_PANEL_IDLE 1  // halo_display_idle: the panel's own scan 60 → 15 Hz (CO5300 Idle, 0x39) — measured 30 Nov
-                           // 2026 by pbench: the panel ~2.5 → ~2.0 mA; not used, dark gray flickers (power.h) — and Sleep In when dark
+                           // 2026 by pbench: the panel ~2.5 → ~2.0 mA, the picture the same; power.h — in Always On
+#define HALO_PANEL_IDLE_FROM 38  // … only from this brightness, as on the 1.8 (below)
 #endif
 #endif
 #ifndef HALO_PANEL_W
@@ -77,7 +79,8 @@
 // pixels: there the band's first row of the pass is sent first). So a band written ahead of the pass must be all out
 // before the pass reaches it, not just begun (halo_frame.cpp fits_ahead)
 #define HALO_BAND_ROWS_BACK 1
-#define HALO_PANEL_IDLE 1  // as the 1.8's, the same panel chip: Sleep In when dark
+#define HALO_PANEL_IDLE 1        // as the 1.8's, the same panel chip: 15 Hz in Always On, Sleep In when dark
+#define HALO_PANEL_IDLE_FROM 38  // … 15 Hz only from this brightness, as on the 1.8 (below)
 #endif
 #if defined(HALO_BOARD_AMOLED143C)
 // No power chip on the 1.43C: nothing measures USB's or the system's voltage, or a chip's temperature. The firmware's
@@ -150,7 +153,11 @@
 // seems): every redraw's window starts there (halo_frame.cpp), one per band, to the end of what changed
 #define HALO_WINDOW_X0 1
 #ifndef __EMSCRIPTEN__
-#define HALO_PANEL_IDLE 1  // as the 2.06's: Sleep In when dark (23 Dec 2026, a USB meter: −13 mW)
+#define HALO_PANEL_IDLE 1  // as the 2.06's: 15 Hz in Always On, Sleep In when dark (23 Dec 2026, a USB meter: −13 mW each)
+#define HALO_PANEL_IDLE_FROM 38  // … 15 Hz only from this brightness (of 255: 15 %): dimmer, the clock flickers to the eye.
+                                 // Dark gray (the round face's weather pill) flickers at 15 Hz at any brightness, on the 1.8,
+                                 // the 2.06 and the 1.43C alike (25 Dec 2026): taken for the ~13 mW. So "Normal" in Always On
+                                 // is 38 on these boards (the passport's "aod_bright")
 #endif
 #endif
 #if defined(HALO_BOARD_LCD183) && !defined(__EMSCRIPTEN__)

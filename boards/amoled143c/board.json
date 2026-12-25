@@ -17,6 +17,7 @@
   "w": 466,
   "h": 466,
   "shape": "round",
+  "aod_bright": 38,
   "engine": "build",
   "engine_defines": [],
   "defines": ["HALO_BOARD_AMOLED143C"],

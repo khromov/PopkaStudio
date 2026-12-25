@@ -100,10 +100,10 @@ void hr_begin() {
   halo_command("rtc", [](const char *) { rtc_print(); });
 }
 
-static void hr_keep() {
+static void hr_keep(bool jumped) {
   static uint64_t looked_us;  // asleep in all at the last look
   const uint64_t slept = halo_sleep_us();
-  if (write_due || slept - looked_us < 120000000ull) return;
+  if (write_due || (!jumped && slept - looked_us < 120000000ull)) return;
   looked_us = slept;
   const time_t c = rtc_read();
   if (c < RTC_VALID) return;
@@ -117,14 +117,20 @@ static void hr_keep() {
 
 void hr_tick() {
   if (!rtc) return;
-  hr_keep();
+  bool jumped = false;
   // Once a second: has the system clock jumped (> 0.5 s off the monotonic one since the last look)?
   if (millis() - tick_ms >= 1000) {
     tick_ms = millis();
     const int64_t now = esp_timer_get_time(), off = sys_us() - (base_sys_us + (now - base_us));
-    if (off > 500000 || off < -500000) write_due = true;
+    // (a sleep since the last look: the jump is the slow clock's, nobody set the time — the chip is right, not we. Until
+    // 25 Dec 2026 it was written over then, half a second and more off each time)
+    static uint64_t slept_was;
+    const uint64_t slept = halo_sleep_us();
+    if (off > 500000 || off < -500000) (slept != slept_was ? jumped : write_due) = true;
+    slept_was = slept;
     rebase();
   }
+  hr_keep(jumped);
   // Written 0.492 s into a second: its first second after STOP is let go lasts 0.508 s (datasheet 8.2.2), so it then
   // counts on with the system clock's whole seconds (written at a whole second, it ran half a second ahead — on the
   // board). halo_loop comes every ~5 ms

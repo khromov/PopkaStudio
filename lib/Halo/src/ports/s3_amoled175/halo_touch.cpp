@@ -1110,7 +1110,7 @@ bool ht_begin() {
     const uint8_t r_id = 0xA7, r_mode = 0xFA;  // chip id; INT mode (its own: while touched, on a change, a gesture)
     i2c_master_transmit_receive(dev, &r_id, 1, &tp_id, 1, 20);
     i2c_master_transmit_receive(dev, &r_mode, 1, &tp_mode, 1, 20);
-#ifdef HALO_BOARD_AMOLED18
+#if defined(HALO_BOARD_AMOLED18) || defined(HALO_BOARD_AMOLED143C)
     // Its own sleep, off from the factory: 2 s untouched (0xF9) — it only looks for a touch (0xFE: 0 — may sleep), INT
     // as ever. −8 mW, asleep and awake
     const uint8_t w_after[2] = {0xF9, 2}, w_sleep[2] = {0xFE, 0};

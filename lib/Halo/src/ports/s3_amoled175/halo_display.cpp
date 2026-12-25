@@ -386,7 +386,7 @@ bool hd_idle() {
 // seen 30 Nov 2026 — its TE stayed off, the frames ran on the wait's timeouts at 16 fps): what the start set, once more
 static void panel_regs() {
   own_cmd(0xFE, 0x00, 1), own_cmd(0xC4, 0x80, 1), own_cmd(0x3A, 0x55, 1), own_cmd(0x53, 0x20, 1);
-  own_cmd(0x63, 0xFF, 1), own_cmd(0x36, 0x00, 1), own_cmd(0x20, 0, 0), own_cmd(0x58, 0x00, 1);
+  own_cmd(0x63, 0xFF, 1), own_cmd(0x36, HALO_PANEL_MADCTL, 1), own_cmd(0x20, 0, 0), own_cmd(0x58, 0x00, 1);
   own_cmd(0x35, 0x00, 1);  // TE
   if (hd_level != 0xFF) own_cmd(0x51, hd_level, 1);
   if (hd_idle_on) own_cmd(0x39, 0, 0);

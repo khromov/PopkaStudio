@@ -82,6 +82,13 @@
 #define HALO_PANEL_IDLE 1        // as the 1.8's, the same panel chip: 15 Hz in Always On, Sleep In when dark
 #define HALO_PANEL_IDLE_FROM 38  // … 15 Hz only from this brightness, as on the 1.8 (below)
 #endif
+#if !defined(HALO_BOARD_AMOLED206) && !defined(HALO_BOARD_AMOLED18) && !defined(HALO_BOARD_AMOLED143C) && \
+    !defined(HALO_BOARD_LCD183) && !defined(__EMSCRIPTEN__)
+// The round 1.75, -G and 1.75C: Sleep In when dark, as the other CO5300 boards (25 Dec 2026; NOT tried on a 1.75, nobody
+// at hand had one: if its screen stays black after dark, take these two lines out). Never 15 Hz in Always On
+#define HALO_PANEL_IDLE 1
+#define HALO_PANEL_IDLE_FROM 256
+#endif
 #if defined(HALO_BOARD_AMOLED143C)
 // No power chip on the 1.43C: nothing measures USB's or the system's voltage, or a chip's temperature. The firmware's
 // Power and Temperature screens show what the board does know (firmware/PopkaWatch/device.h)

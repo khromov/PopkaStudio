@@ -206,14 +206,12 @@ static uint32_t pw_ms_to_minute() {  // until the next minute, +30 ms to be sure
 
 // The panel's brightness: awake — PW_AWAKE; to Always On — down to its level, every frame the same share less (the eye
 // sees brightness about as a logarithm); to dark — to zero along a square (the fade's end is the slow part)
-static float pw_aod_shown(float awake) {  // Always On's level: no brighter than awake; the dock has its own
-  return fminf(awake, pw_aod_level + (pw_dock_level - pw_aod_level) * pw_dock_mix);
-}
 static int pw_level(float awake) {
   const float k = pw_amb.x;
   if (k <= 0 || awake < 1) return (int)lroundf(awake);
   if (!pw_aod_way) return (int)lroundf(awake * (1 - k) * (1 - k));
-  return (int)lroundf(awake * powf(pw_aod_shown(awake) / awake, k));
+  const float lo = fminf(awake, pw_aod_level + (pw_dock_level - pw_aod_level) * pw_dock_mix);  // (the dock: its own)
+  return (int)lroundf(awake * powf(lo / awake, k));
 }
 
 static void pw_fade(bool to_aod, bool quick = false) {
@@ -518,17 +516,8 @@ static void power_tick(float dt) {
   pw_dock_mix = pw_docked() ? fminf(1, pw_dock_mix + fminf(dt, 1 / 30.0f) * 1.7f) : 0;
   dock_k = pw_aod_way ? pw_dock_mix * halo_clamp01(pw_amb.x) : 0;  // (along the move into Always On and back)
 #endif
-#ifdef HALO_PANEL_IDLE
-  // Always On: the panel's own scan 60 → 15 Hz (Idle) — its current ~2.5 → ~2.0 mA, the picture the same (pbench, 30 Nov
-  // 2026: boards/amoled206/hardware.md); 60 again the moment the watch wakes — sent before the way out's first frame
-  static bool pw_idle_sent;
-#ifdef HALO_PANEL_IDLE_FROM  // (a panel that flickers at 15 Hz when dim: 60 there)
-  const bool idle = pw_mode == PW_AOD && lroundf(pw_aod_shown(pw_awake_level)) >= HALO_PANEL_IDLE_FROM;
-  if (idle != pw_idle_sent) pw_idle_sent = idle, halo_display_idle(idle);
-#else
-  if ((pw_mode == PW_AOD) != pw_idle_sent) pw_idle_sent = pw_mode == PW_AOD, halo_display_idle(pw_idle_sent);
-#endif
-#endif
+  // (Always On keeps the panel at 60 Hz. Its 15 — halo_display_idle, the 2.06's till 25 Dec 2026 — takes ~13 mW less, but
+  // dark gray flickers at it at any brightness: the weather's pill, seen on the 1.8 and the 1.43C)
   const int level = pw_level(pw_awake_level);
   if (level != pw_sent) halo_brightness(level), pw_sent = level;
   energy_tick(pw_mode == PW_AOD ? EN_AOD : pw_mode == PW_DARK ? EN_DARK : EN_ON);

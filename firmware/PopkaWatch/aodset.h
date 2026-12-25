@@ -48,7 +48,10 @@ static const char *const AO_IC[5] = {"\xEF\x86\x86", "\xEF\x80\x97", "\xEF\x81\x
 static const uint8_t AO_AFTER[5] = {5, 10, 15, 30, 60};
 static const char *const AO_AFTER_S[5] = {"5 s", "10 s", "15 s", "30 s", "1 m"};
 static const char *const AO_AFTER_RU[5] = {"5 с", "10 с", "15 с", "30 с", "1 мин"};
-static const uint8_t AO_BRIGHT[4] = {13, 24, 51, 89};
+#ifndef HALO_AOD_NORMAL  // (the board's own Normal: board.h)
+#define HALO_AOD_NORMAL 24
+#endif
+static const uint8_t AO_BRIGHT[4] = {13, HALO_AOD_NORMAL, 51, 89};
 static const char *const AO_BRIGHT_S[4] = {"Dim", "Normal", "Bright", "Max"};
 static const char *const AO_BRIGHT_RU[4] = {"Слабо", "Средне", "Ярко", "Макс"};
 static const uint8_t AO_STILL_M[4] = {0, 2, 5, 15};

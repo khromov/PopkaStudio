@@ -206,12 +206,14 @@ static uint32_t pw_ms_to_minute() {  // until the next minute, +30 ms to be sure
 
 // The panel's brightness: awake — PW_AWAKE; to Always On — down to its level, every frame the same share less (the eye
 // sees brightness about as a logarithm); to dark — to zero along a square (the fade's end is the slow part)
+static float pw_aod_shown(float awake) {  // Always On's level: no brighter than awake; the dock has its own
+  return fminf(awake, pw_aod_level + (pw_dock_level - pw_aod_level) * pw_dock_mix);
+}
 static int pw_level(float awake) {
   const float k = pw_amb.x;
   if (k <= 0 || awake < 1) return (int)lroundf(awake);
   if (!pw_aod_way) return (int)lroundf(awake * (1 - k) * (1 - k));
-  const float lo = fminf(awake, pw_aod_level + (pw_dock_level - pw_aod_level) * pw_dock_mix);  // (the dock: its own)
-  return (int)lroundf(awake * powf(lo / awake, k));
+  return (int)lroundf(awake * powf(pw_aod_shown(awake) / awake, k));
 }
 
 static void pw_fade(bool to_aod, bool quick = false) {
@@ -521,7 +523,7 @@ static void power_tick(float dt) {
   // 2026: boards/amoled206/hardware.md); 60 again the moment the watch wakes — sent before the way out's first frame
   static bool pw_idle_sent;
 #ifdef HALO_PANEL_IDLE_FROM  // (a panel that flickers at 15 Hz when dim: 60 there)
-  const bool idle = pw_mode == PW_AOD && pw_aod_level >= HALO_PANEL_IDLE_FROM;
+  const bool idle = pw_mode == PW_AOD && lroundf(pw_aod_shown(pw_awake_level)) >= HALO_PANEL_IDLE_FROM;
   if (idle != pw_idle_sent) pw_idle_sent = idle, halo_display_idle(idle);
 #else
   if ((pw_mode == PW_AOD) != pw_idle_sent) pw_idle_sent = pw_mode == PW_AOD, halo_display_idle(pw_idle_sent);

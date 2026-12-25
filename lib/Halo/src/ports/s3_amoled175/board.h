@@ -40,10 +40,12 @@
                           // drawing, 27 Nov 2026 — the mockups' ~64 was a guess). What runs along the edge follows them
                           // (the rings, Pomodoro's frame, the shade's panel); the studio cuts the screen so (passport
                           // "corner")
+#define HALO_AOD_NORMAL 38  // "Normal" in Always On's settings on the watch (aodset.h): the passport's "aod_bright"
 #ifndef __EMSCRIPTEN__
 #define HALO_MOTION_LISTEN 1  // halo_motion_listen: motion only noted while asleep (power.h — Always On's "lying still")
 #define HALO_PANEL_IDLE 1  // halo_display_idle: the panel's own scan 60 → 15 Hz (CO5300 Idle, 0x39) — measured 30 Nov
                            // 2026 by pbench: the panel ~2.5 → ~2.0 mA, the picture the same; power.h — in Always On
+#define HALO_PANEL_IDLE_FROM 38  // … only from this brightness (of 255: 15 %), as on the 1.8: dimmer it flickers to the eye
 #endif
 #endif
 #ifndef HALO_PANEL_W

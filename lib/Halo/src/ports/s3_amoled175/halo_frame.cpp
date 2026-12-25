@@ -1083,6 +1083,10 @@ bool halo_begin(HaloUpdate update, HaloDraw draw, const HaloConfig &c) {
   hr_begin();  // (the 1.75's clock chip: on the touch's I2C bus — after ht_begin)
 #endif
   pinMode(0, INPUT_PULLUP);  // кнопка BOOT
+#ifdef HALO_PIN_PWR
+  gpio_wakeup_disable((gpio_num_t)HALO_PIN_PWR);  // (a crash in sleep leaves it "wake on level")
+  pinMode(HALO_PIN_PWR, INPUT);
+#endif
   hc_stage(5);
   hc_boot_done();
   hu_begin();

@@ -18,9 +18,9 @@
 // picking it up — back. FN_AMBIENT — into Always On at once, as when idle (also with Always On off): the same button
 // again, a touch or picking it up — back. FN_LOCK — into Always On with the touch off (a touch only wiggles the lock at the top); a long
 // press of that same button — back, unlocked. Locked and asleep, a wake-up (a touch, motion, the minute) keeps the
-// lock: the board stays up PW_LISTEN_S listening for the long press, then sleeps again. PWR can't wake the board (its
-// chip's interrupt is not wired: boards/amoled175/hardware.md) — on battery its long press is read at the next wake-up (pick the
-// watch up). On USB the board does not really sleep (Halo) — the same screens, the frames just go on.
+// lock: the board stays up PW_LISTEN_S listening for the long press, then sleeps again. PWR wakes the board too: by its own
+// pin on the 2.06, by a look at the power chip once a second elsewhere (its interrupt is not wired:
+// boards/amoled175/hardware.md; until 25 Dec 2026 a press asleep waited for the next wake-up). On USB the board does not really sleep (Halo) — the same screens, the frames just go on.
 //
 // Waking up (FN_WAKE_TAP, FN_WAKE_RAISE, FN_WAKE_BTN — the editor's Always On → Wake up): what brings the screen back
 // from Always On or dark — a touch, picking the watch up (the motion sensor; off — the sensor is not even started,
@@ -187,7 +187,7 @@ static uint32_t pw_still_seen;  // the motion count then
 
 // Does this wake-up (HALO_WAKE_*) bring the screen back — is its way on
 static bool pw_wakes(uint8_t w) {
-  return w == HALO_WAKE_TOUCH ? pw_wake_tap : w == HALO_WAKE_MOTION ? pw_wake_raise : w == HALO_WAKE_BOOT ? pw_wake_btn : true;
+  return w == HALO_WAKE_TOUCH ? pw_wake_tap : w == HALO_WAKE_MOTION ? pw_wake_raise : w == HALO_WAKE_BOOT || w == HALO_WAKE_PWR ? pw_wake_btn : true;
 }
 
 // Asleep until something wants the board (settings_wake_ms: Pomodoro's interval ending) — or until ms, if sooner (0 — no
@@ -220,8 +220,8 @@ static void pw_fade(bool to_aod, bool quick = false) {
 }
 
 static void pw_wake(uint8_t w) {  // the screen where it was: back along the same spring
-  static const char *const NAMES[] = {"button", "touch", "BOOT", "motion", "timer", "command", "taken off the charger"};
-  LOG("power: woke by %s\n", NAMES[w < 7 ? w : 0]);
+  static const char *const NAMES[] = {"button", "touch", "BOOT", "motion", "timer", "command", "taken off the charger", "PWR"};
+  LOG("power: woke by %s\n", NAMES[w < 8 ? w : 0]);
   pw_wdiag = 40, pw_wdiag_max = 0, pw_wdiag_at = 0, pw_wdiag_us = pw_wdiag_t0 = esp_timer_get_time();  // (the way out: timed)
   energy_wake();  // (the hours' log: how often it was woken)
   // (aod test, woken before its minute — a touch, a button, motion: the test is over, USB stays up again. 9 Dec 2026,
@@ -373,7 +373,12 @@ static void power_tick(float dt) {
     else pw_wake(4), w = 0;
   }
   const bool boot = halo_boot_click(), boot_held = halo_boot_long();
-  const uint8_t pwr = halo_pwr_event();
+  // (the PWR press that woke the watch: its flag comes as the button is let go — that press has done its work. Locked — it
+  // may be the long one that unlocks)
+  static uint32_t pwr_woke_ms;
+  uint8_t pwr = halo_pwr_event();
+  if (w == HALO_WAKE_PWR && !pwr && !pw_locked) pwr_woke_ms = halo_ms() | 1;
+  else if (pwr && pwr_woke_ms) pwr = halo_ms() - pwr_woke_ms < 4000 ? 0 : pwr, pwr_woke_ms = 0;
   if (halo_finger_blocked() && pw_locked) {
     pw_shake_at = halo_ms() | 1, pw_listen_us = now + PW_LISTEN_S * 1000000ll;
     pw_hold_ms = pw_hold_seen_ms = halo_ms(), pw_holding = true;

@@ -357,7 +357,7 @@ uint64_t halo_sleep_us() {
 }
 
 static const char *wake_name(uint8_t w) {
-  return w == HALO_WAKE_TOUCH ? "touch" : w == HALO_WAKE_BOOT ? "BOOT" : w == HALO_WAKE_MOTION ? "motion" : "timer";
+  return w == HALO_WAKE_TOUCH ? "touch" : w == HALO_WAKE_BOOT ? "BOOT" : w == HALO_WAKE_MOTION ? "motion" : w == HALO_WAKE_PWR ? "PWR" : "timer";
 }
 
 // The slow clock keeps time while asleep: the fast RC oscillator / 256 instead of the slow RC one, re-measured
@@ -776,6 +776,11 @@ static uint8_t sleep_now(uint32_t ms, bool motion) {
   const bool chg_armed = gpio_get_level(chg);  // (not charging now: its start wakes; charging already — nothing to wait for)
   if (chg_armed) gpio_wakeup_enable(chg, GPIO_INTR_LOW_LEVEL);
 #endif
+#ifdef HALO_PIN_PWR  // (the 2.06: high while PWR is held — held already, nothing to wait for)
+  const gpio_num_t pwr = (gpio_num_t)HALO_PIN_PWR;
+  const bool pwr_armed = !gpio_get_level(pwr);
+  if (pwr_armed) gpio_wakeup_enable(pwr, GPIO_INTR_HIGH_LEVEL);
+#endif
   esp_sleep_enable_gpio_wakeup();
   if (ms) esp_sleep_enable_timer_wakeup(ms * 1000ull);
   const uint32_t e0 = imu_edges;
@@ -799,6 +804,12 @@ static uint8_t sleep_now(uint32_t ms, bool motion) {
   // gpio_wakeup_disable also switches the pin interrupt off: give the touch and the sensor back their edges
   gpio_wakeup_disable(tp), gpio_set_intr_type(tp, GPIO_INTR_NEGEDGE), gpio_intr_enable(tp);
   gpio_wakeup_disable(boot);
+#ifdef HALO_PIN_PWR
+  const bool pwr_woke = pwr_armed && gpio_get_level(pwr);
+  if (pwr_armed) gpio_wakeup_disable(pwr);
+#else
+  const bool pwr_woke = false;
+#endif
   if (motion) gpio_wakeup_disable(mo), gpio_set_intr_type(mo, GPIO_INTR_ANYEDGE), gpio_intr_enable(mo);
 #ifdef HALO_PIN_CHG
   const bool chg_woke = chg_armed && !gpio_get_level(chg);
@@ -808,6 +819,7 @@ static uint8_t sleep_now(uint32_t ms, bool motion) {
   const bool none = c == ESP_SLEEP_WAKEUP_UNDEFINED && lb && wake_tp_low == false;  // (refused: no pin is down — not a touch)
   uint8_t w = c == ESP_SLEEP_WAKEUP_TIMER || none                ? HALO_WAKE_TIMER
               : !lb                                            ? HALO_WAKE_BOOT
+              : pwr_woke                                       ? HALO_WAKE_PWR
               : motion && (lm != mo_was || imu_edges != e0) ? HALO_WAKE_MOTION
                                                                : HALO_WAKE_TOUCH;
 #ifdef HALO_IMU_POLLED
@@ -1293,8 +1305,16 @@ void hp_vlog_cmd(const char *a) {
 
 // Asleep for real until a wake-up the sketch should see. Motion that is not new (the board still moving since it
 // was put to sleep) — 300 ms deaf to motion, then listen again: ~3 short wake-ups a second while it is carried
+#if !defined(HALO_PIN_PWR) && !defined(HALO_BATTERY_ADC)
+// PWR has no wire to the ESP32 here, but the power chip keeps a press (its flags): asleep it is asked this often — a press
+// was read only at the next wake-up, up to a minute later (25 Dec 2026: "the buttons don't work half the time")
+#define PWR_LOOK_MS 1000
+#endif
 static uint8_t sleep_real() {
   static int64_t deaf_until;
+#ifdef PWR_LOOK_MS
+  int64_t pwr_at = esp_timer_get_time();
+#endif
   int quiet = 0;
 #ifdef HALO_BOARD_AMOLED206
   int noted = 0, looks = 0;  // motion only noted (halo_motion_listen); looks for USB
@@ -1313,6 +1333,15 @@ static uint8_t sleep_real() {
     const int64_t now = esp_timer_get_time(), gone_ms = (now - asleep_at_us) / 1000;
     if (sleep_ms && gone_ms >= sleep_ms) return HALO_WAKE_TIMER;
     uint32_t ms = sleep_ms ? (uint32_t)(sleep_ms - gone_ms) : 0;
+#ifdef PWR_LOOK_MS
+    if (now - pwr_at >= PWR_LOOK_MS * 1000 - 20000) {
+      pwr_at = now;
+      if (ht_pwr_look()) return HALO_WAKE_PWR;
+    }
+    const uint32_t pms = PWR_LOOK_MS - (uint32_t)((now - pwr_at) / 1000);  // (till the next look)
+    const bool plook = !ms || pms < ms;
+    if (plook) ms = pms;
+#endif
     const bool deaf = now < deaf_until;
     if (deaf) {
       const uint32_t d = (uint32_t)((deaf_until - now) / 1000) + 1;
@@ -1352,6 +1381,9 @@ static uint8_t sleep_real() {
         looks++;
         continue;
       }
+#endif
+#ifdef PWR_LOOK_MS
+      if (plook) continue;  // (up to look at PWR)
 #endif
       quiet++;
       continue;  // the end of a deaf spell, not the sketch's timer

@@ -263,6 +263,7 @@ struct i2c_master_dev_t;
 i2c_master_dev_t *ht_i2c_device(uint8_t addr);
 void ht_mic_chip_down(bool down);  // the ES7210: powered down (es7210_stop) / as its reset leaves it
 // Шина занята: задача тача держит её на время своих обменов, сон — на время сна (не уснуть посреди обмена)
+bool ht_pwr_look();  // PWR's flags read now: true — a press waits (halo_pwr_event)
 void ht_bus_lock();
 void ht_bus_unlock();
 uint32_t ht_touch_downs();  // touches begun so far (the sleep: a quick tap between two frames is a touch too)

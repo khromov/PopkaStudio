@@ -472,8 +472,8 @@ static void palm_report(bool palm) {
 }
 
 // Кнопка PWR: флаги чипа питания — раз в 100 мс (из задачи тача: она просыпается не реже чем через 60 мс)
-static void pmu_poll() {
-  if (!pmu || millis() - pmu_at < 100) return;
+static void pmu_poll(bool now = false) {
+  if (!pmu || (!now && millis() - pmu_at < 100)) return;
   pmu_at = millis();
   uint8_t reg = 0x49, st = 0;
   if (i2c_master_transmit_receive(pmu, &reg, 1, &st, 1, 20) != ESP_OK || !(st &= 0x0C)) return;
@@ -482,6 +482,13 @@ static void pmu_poll() {
   const uint8_t ev = (st & 0x08 ? HALO_PWR_CLICK : 0) | (st & 0x04 ? HALO_PWR_LONG : 0);
   __atomic_fetch_or(&pwr_ev, ev, __ATOMIC_RELAXED);
   LOG("pwr:%s%s\n", ev & HALO_PWR_CLICK ? " click" : "", ev & HALO_PWR_LONG ? " long" : "");
+}
+
+bool ht_pwr_look() {
+  ht_bus_lock();
+  pmu_poll(true);
+  ht_bus_unlock();
+  return __atomic_load_n(&pwr_ev, __ATOMIC_RELAXED);
 }
 
 uint8_t halo_pwr_event() {
